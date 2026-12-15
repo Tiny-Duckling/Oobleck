@@ -22,11 +22,12 @@ if [ -f .env ]; then
 fi
 
 # Pre-deploy backup (skip on first deploy).
-if $COMPOSE ps --status running db 2>/dev/null | grep -q db; then
+if [ -n "$($COMPOSE ps --status running -q db 2>/dev/null)" ]; then
   mkdir -p backups
   $COMPOSE exec -T db pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB" \
     | gzip > "backups/pre-${IMAGE_TAG}-$(date +%Y%m%d%H%M%S).sql.gz"
-  ls -1t backups/*.sql.gz 2>/dev/null | tail -n +8 | xargs -r rm -- 2>/dev/null || true
+  find backups -maxdepth 1 -name '*.sql.gz' -printf '%T@ %p\n' 2>/dev/null \
+    | sort -rn | tail -n +8 | cut -d' ' -f2- | xargs -r rm -- 2>/dev/null || true
 fi
 
 # Export image tags and pull

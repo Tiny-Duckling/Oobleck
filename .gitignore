@@ -9,6 +9,9 @@ backend/target/
 # Node (frontend/.gitignore covers the rest)
 node_modules/
 
+# E2E reports
+tests/hurl/report/
+
 # OS
 .DS_Store
 Thumbs.db

@@ -130,6 +130,22 @@ The frontend calls the API with a **relative** base (`/api`) by default: during
 and in Docker nginx handles the proxying. Set `VITE_API_BASE` to target a
 different origin instead.
 
+## Testing
+
+- **Backend unit/integration:** `cd backend && cargo test --workspace --all-targets`
+- **Frontend unit:** `cd frontend && npm test`
+- **API end-to-end (Hurl):** with the stack running (`docker compose up -d --build`),
+  run `tests/hurl/run.sh http://localhost:8080 all`. The `all` suite covers health,
+  auth, quiz taking, attempts and access control. Use `tests/hurl/run.sh <url> smoke`
+  for the read-only checks that are safe against staging/production.
+- **UI end-to-end (Playwright):** with the stack running, install the browser once with
+  `cd frontend && npx playwright install chromium`, then run
+  `PLAYWRIGHT_BASE_URL=http://localhost:8080 npm run test:e2e`. Reports are written to
+  `frontend/playwright-report/` when `CI=true`.
+
+CI runs both suites in the `e2e` stage against the freshly built `:$CI_COMMIT_SHA`
+images.
+
 ## Secrets & Configuration
 
 All secrets live in gitignored `.env` files; only `.env.example` templates are
