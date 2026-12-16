@@ -122,8 +122,9 @@ Compose fails fast with an error.
 - `frontend/Dockerfile` — builds the SvelteKit app as a static SPA and serves
   it with nginx, which also proxies `/api` to the backend (single origin, no
   CORS involved).
-- `db` — PostgreSQL 16 with a named volume (`pgdata`), health-checked before
-  the backend starts.
+- `db` — PostgreSQL 18 with a named volume (`pgdata`) mounted at
+  `/var/lib/postgresql` (the 18+ image stores data in `18/docker` inside it),
+  health-checked before the backend starts.
 
 The frontend calls the API with a **relative** base (`/api`) by default: during
 `npm run dev` the Vite dev server proxies `/api` to `http://localhost:4000`,

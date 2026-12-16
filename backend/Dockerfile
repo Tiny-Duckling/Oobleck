@@ -1,5 +1,5 @@
 # ---- build stage ----
-FROM rust:1-slim-bookworm AS build
+FROM rust:1-slim-trixie AS build
 WORKDIR /app
 
 # Cache the dependency build: copy manifests first, then sources.
@@ -20,7 +20,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     && cp target/release/oobleck-backend target/release/seed target/release/seed_gre /usr/local/bin/
 
 # ---- runtime stage ----
-FROM debian:bookworm-slim
+FROM debian:trixie-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*

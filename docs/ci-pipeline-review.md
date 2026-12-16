@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-15
 **Scope:** `.gitlab-ci.yml` stage order, `needs` dependencies, deploy/rollback job ordering, and tag-rule consistency.
-**Status:** Open review items. Findings #1 and #3 resolved 2026-12-15.
+**Status:** Open review items (#4, #6). Findings #1, #2, #3, and #5 resolved 2026-12-15.
 
 ---
 
@@ -10,9 +10,9 @@
 
 ```text
 validate (validate-backend, validate-frontend,
-          validate-docker:hadolint, validate-docker:compose)
-   ├── test     (backend-test, frontend-test)      ─┐
-   └── security (cargo-audit ← validate-backend,   ─┴──► build (backend, frontend)
+          validate-dockerfiles, validate-compose, validate-shell)
+   ├── test     (test-backend, test-frontend)      ─┐
+   └── security (cargo-audit ← validate-backend,   ─┴──► build (release-* only)
                  npm-audit    ← validate-frontend)           │
                                                             ▼
                                                      e2e (hurl, playwright)
@@ -22,7 +22,7 @@ validate (validate-backend, validate-frontend,
                                                          prod on default)
 ```
 
-`build:*` has no `needs`, so it waits for both `test` and `security`. `deploy` waits for `e2e` via stage ordering. The main path is functionally sound; the findings below are ordering/robustness improvements.
+`build:*` has no `needs`, so it waits for both `test` and `security`. `deploy` waits for `e2e` via stage ordering. On the default branch, `build:*` is skipped and `deploy:production` promotes the `:$CI_COMMIT_SHA` image built on the release branch; this requires fast-forward merges of `release-*` into the default branch so the commit SHA is unchanged. If the SHA differs, `e2e`/deploy fail on the missing tag instead of deploying an unverified image. The findings below are ordering/robustness improvements.
 
 ---
 
@@ -36,15 +36,13 @@ Tag-based releases are no longer used. Removed:
 - The `CI_COMMIT_TAG` image-tag conditionals from `build:backend` and `build:frontend`
 - The tag rules from `deploy:production` and `rollback:production`
 
-### 2. `rollback:production` can be blocked by earlier failures
+### 2. ~~`rollback:production` can be blocked by earlier failures~~ — Resolved
 
-- `rollback:production` is in the `deploy` stage with no `needs`.
-- **Impact:** It only becomes available after `validate`, `test`, `security`, `build`, and `e2e` pass. If the current pipeline fails before `deploy` (the most likely time a rollback is needed), the manual rollback job can be blocked.
-- **Fix:** Give `rollback:production` `needs: []` so the manual job is immediately playable regardless of earlier stages, or move it to an early stage. `resource_group: production` already prevents overlap with `deploy:production`.
+`rollback:production` now has `needs: []`, so the manual job is immediately playable regardless of earlier stages. `resource_group: production` still prevents overlap with `deploy:production`.
 
 ### 3. ~~Security `needs` lists are duplicated and brittle~~ — Resolved
 
-- Validation jobs are grouped into `validate-backend` (fmt + clippy), `validate-frontend`, and the Docker validation jobs (`validate-docker:hadolint`, `validate-docker:compose`).
+- Validation jobs are grouped into `validate-backend` (fmt + clippy), `validate-frontend`, and the Docker/shell validation jobs (`validate-dockerfiles`, `validate-compose`, `validate-shell`).
 - Security jobs now depend only on what they audit:
   - `cargo-audit` → `validate-backend`
   - `npm-audit` → `validate-frontend`
@@ -56,11 +54,11 @@ Tag-based releases are no longer used. Removed:
 - **Impact:** The new Hurl `smoke` suite is not wired into the deploy flow; staging/production verification beyond a single health endpoint is manual.
 - **Fix:** Add `smoke:preproduction` / `smoke:production` jobs in the `deploy` stage with `needs: [deploy:preproduction]` / `needs: [deploy:production]`, running `tests/hurl/smoke.hurl` against the environment URL and publishing JUnit results. (Current workaround: `tests/hurl/run.sh <url> smoke`.)
 
-### 5. Production deploys a newly built default-branch SHA, not the pre-production SHA
+### 5. ~~Production deploys a newly built default-branch SHA, not the pre-production SHA~~ — Resolved
 
-- `deploy:production` uses `$CI_COMMIT_SHA` from the default-branch pipeline, which rebuilds images in `build` and runs `e2e` again.
-- **Impact:** This does not strictly follow the "build once, promote everywhere" goal: the exact image verified on pre-production is not necessarily the image deployed to production if the default-branch SHA differs (e.g. merge commits) or was rebuilt.
-- **Fix:** Promote the image tag verified on the release branch (deploy the release branch SHA directly on merge), or explicitly pass/record the verified SHA and skip rebuilding for production.
+- `build:backend` and `build:frontend` now run only on `release-*` pipelines and push the immutable `:$CI_COMMIT_SHA` image tags. The `:latest` tag was removed since the default branch no longer builds.
+- The default-branch pipeline skips building and promotes the same `:$CI_COMMIT_SHA` tag verified on pre-production through `deploy:production`.
+- **Requirement:** Configure the GitLab project to use **fast-forward merge** when merging `release-*` into the default branch (merge commits and squash merges create a new SHA). If the SHA differs, `e2e`/`deploy:production` fail on the missing image tag rather than deploying an unverified or rebuilt image.
 
 ### 6. Minor efficiency and duplication
 
@@ -72,9 +70,7 @@ Tag-based releases are no longer used. Removed:
 
 ## Priority summary
 
-| Priority | Item                                     |
-| -------- | ---------------------------------------- |
-| High     | #2 `rollback:production` availability    |
-| High     | #5 Production image promotion vs rebuild |
-| Medium   | #4 Post-deploy smoke jobs                |
-| Low      | #6 Minor efficiency/duplication          |
+| Priority | Item                            |
+| -------- | ------------------------------- |
+| Medium   | #4 Post-deploy smoke jobs       |
+| Low      | #6 Minor efficiency/duplication |
