@@ -52,9 +52,9 @@ default:
 # Stage: validate
 # ---------------------------------------------------------------------------
 
-validate-backend:
-  extends: .rust
+validate:backend:
   stage: validate
+  extends: .rust
   before_script:
     - rustup component add rustfmt clippy
   script:
@@ -62,27 +62,28 @@ validate-backend:
     - cargo fmt --all -- --check
     - cargo clippy --workspace --all-targets --all-features -- -D warnings
 
-validate-frontend:
-  extends: .node
+validate:frontend:
   stage: validate
+  extends: .node
   script:
     - cd frontend
     - npm ci --prefer-offline --no-audit
     - npm run check
-validate-shell:
+
+validate:shell:
   stage: validate
   image: koalaman/shellcheck-alpine:v0.12.0
   script:
     - shellcheck deploy/deploy.sh deploy/rollback.sh tests/hurl/run.sh
     - shellcheck -s sh backend/docker-entrypoint.sh
 
-validate-dockerfiles:
+validate:dockerfiles:
   stage: validate
   image: hadolint/hadolint:v2.16.1-debian
   script:
     - hadolint --ignore DL3008 backend/Dockerfile frontend/Dockerfile
 
-validate-compose:
+validate:compose:
   stage: validate
   image: docker:29-cli
   variables:
@@ -97,9 +98,9 @@ validate-compose:
 # Stage: test
 # ---------------------------------------------------------------------------
 
-test-backend:
-  extends: .rust
+test:backend:
   stage: test
+  extends: .rust
   services:
     - name: postgres:18-alpine
       alias: postgres
@@ -131,9 +132,9 @@ test-backend:
     - cd backend
     - cargo test --locked --workspace --all-targets
 
-test-frontend:
-  extends: .node
+test:frontend:
   stage: test
+  extends: .node
   script:
     - cd frontend
     - npm ci --no-audit --prefer-offline
@@ -143,9 +144,9 @@ test-frontend:
 # Stage: security
 # ---------------------------------------------------------------------------
 
-cargo-audit:
-  extends: .rust
+security:cargo:
   stage: security
+  extends: .rust
   needs:
     - validate-backend
   before_script:
@@ -156,9 +157,9 @@ cargo-audit:
     - cd backend
     - cargo audit
 
-npm-audit:
-  extends: .node
+security:npm:
   stage: security
+  extends: .node
   needs:
     - validate-frontend
   script:
@@ -171,13 +172,13 @@ npm-audit:
 
 build:backend:
   stage: build
+  rules:
+    - if: $CI_COMMIT_BRANCH =~ /^release-.*$/
   image: docker:29-cli
   services:
     - docker:29-dind
   variables:
     DOCKER_TLS_CERTDIR: "/certs"
-  rules:
-    - if: $CI_COMMIT_BRANCH =~ /^release-.*$/
   before_script:
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
   script:
@@ -190,13 +191,13 @@ build:backend:
 
 build:frontend:
   stage: build
+  rules:
+    - if: $CI_COMMIT_BRANCH =~ /^release-.*$/
   image: docker:29-cli
   services:
     - docker:29-dind
   variables:
     DOCKER_TLS_CERTDIR: "/certs"
-  rules:
-    - if: $CI_COMMIT_BRANCH =~ /^release-.*$/
   before_script:
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
   script:
@@ -291,14 +292,14 @@ e2e-browser:
 
 deploy:preproduction:
   stage: deploy
+  rules:
+    - if: $CI_COMMIT_BRANCH =~ /^release-.*$/
   interruptible: false
   image: alpine:3.25
   environment:
     name: pre-production
     url: https://staging.example.com
   resource_group: preproduction
-  rules:
-    - if: $CI_COMMIT_BRANCH =~ /^release-.*$/
   before_script:
     - apk add --no-cache openssh-client curl
     - eval $(ssh-agent -s)
@@ -312,14 +313,14 @@ deploy:preproduction:
 
 deploy:production:
   stage: deploy
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   interruptible: false
   image: alpine:3.25
   environment:
     name: production
     url: https://quiz.example.com
   resource_group: production
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   before_script:
     - apk add --no-cache openssh-client curl
     - eval $(ssh-agent -s)
@@ -333,17 +334,17 @@ deploy:production:
 
 rollback:production:
   stage: deploy
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+      allow_failure: true
+  needs: []
   interruptible: false
   image: alpine:3.25
   environment:
     name: production
     url: https://quiz.example.com
   resource_group: production
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-      when: manual
-      allow_failure: true
-  needs: []
   before_script:
     - apk add --no-cache openssh-client curl
     - eval $(ssh-agent -s)
