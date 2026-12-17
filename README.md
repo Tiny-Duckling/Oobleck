@@ -133,7 +133,10 @@ different origin instead.
 
 ## Testing
 
-- **Backend unit/integration:** `cd backend && cargo test --workspace --all-targets`
+- **Backend unit/integration:** requires PostgreSQL with a `DATABASE_URL` whose user has
+  `CREATEDB` (`#[sqlx::test]` creates an isolated database per DB test), e.g.
+  `cd backend && DATABASE_URL=postgres://test:test@localhost:5432/test cargo test --workspace --all-targets`.
+  CI runs this against the `postgres` service container.
 - **Frontend unit:** `cd frontend && npm test`
 - **API end-to-end (Hurl):** with the stack running (`docker compose up -d --build`),
   run `tests/hurl/run.sh http://localhost:8080 all`. The `all` suite covers health,

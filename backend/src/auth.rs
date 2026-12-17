@@ -1,6 +1,6 @@
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
-use chrono::Utc;
+use jiff::Timestamp;
 use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
 use serde::{Deserialize, Serialize};
 
@@ -19,7 +19,7 @@ pub fn create_token(
     let claims = Claims {
         sub: user_id.to_string(),
         username: username.to_string(),
-        exp: Utc::now().timestamp() + 7 * 24 * 3600,
+        exp: Timestamp::now().as_second() + 7 * 24 * 3600,
     };
     encode(
         &Header::default(),

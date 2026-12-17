@@ -1,8 +1,5 @@
 use axum::http::{header, Method};
-use axum::routing::{get, post};
-use axum::Router;
 use oobleck_backend::config::{AppState, Config};
-use oobleck_backend::routes;
 use sqlx::postgres::PgPoolOptions;
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
@@ -48,29 +45,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         // re-running OPTIONS before every cross-origin request.
         .max_age(std::time::Duration::from_secs(86_400));
 
-    let app = Router::new()
-        .route("/api/health", get(routes::health))
-        .route("/api/auth/register", post(routes::auth::register))
-        .route("/api/auth/login", post(routes::auth::login))
-        .route("/api/quizzes", get(routes::quizzes::list_quizzes))
-        .route(
-            "/api/quizzes/generate",
-            post(routes::quizzes::generate_quiz),
-        )
-        .route("/api/quizzes/{id}", get(routes::quizzes::get_quiz))
-        .route(
-            "/api/quizzes/{id}/submit",
-            post(routes::quizzes::submit_quiz),
-        )
-        .route(
-            "/api/quizzes/{id}/attempt",
-            post(routes::quizzes::start_attempt),
-        )
-        .route("/api/me/history", get(routes::history::my_history))
-        .route("/api/attempts/{id}", get(routes::history::get_attempt))
+    let app = oobleck_backend::app(state)
         .layer(cors)
-        .layer(TraceLayer::new_for_http())
-        .with_state(state);
+        .layer(TraceLayer::new_for_http());
 
     let addr = format!("0.0.0.0:{}", config.port);
     let listener = tokio::net::TcpListener::bind(&addr).await?;

@@ -107,11 +107,29 @@ test-backend:
     POSTGRES_USER: test
     POSTGRES_PASSWORD: test
     POSTGRES_DB: test
-    DATABASE_URL: postgres://test:test@postgres:5432/test
+    DATABASE_URL: "postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}"
     JWT_SECRET: ci-only-secret-at-least-32-characters-long
+  before_script:
+    - apt-get update -qq
+    - DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends postgresql-client
+    - |
+      ready=0
+      for _ in $(seq 1 30); do
+        if pg_isready -h postgres -p 5432 -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/dev/null 2>&1; then
+          ready=1
+          break
+        fi
+        sleep 1
+      done
+
+      if [ "$ready" -ne 1 ]; then
+        echo "PostgreSQL did not become ready within 30 seconds." >&2
+        exit 1
+      fi
+      echo "PostgreSQL is ready."
   script:
     - cd backend
-    - cargo test --workspace --all-targets
+    - cargo test --locked --workspace --all-targets
 
 test-frontend:
   extends: .node
@@ -131,7 +149,8 @@ cargo-audit:
   needs:
     - validate-backend
   before_script:
-    - apt-get update && apt-get install -y --no-install-recommends pkg-config libssl-dev
+    - apt-get update -qq
+    - DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends pkg-config libssl-dev
   script:
     - cargo install cargo-audit --locked
     - cd backend
@@ -149,11 +168,6 @@ npm-audit:
 # ---------------------------------------------------------------------------
 # Stage: build
 # ---------------------------------------------------------------------------
-# Images are built once on release-* pipelines and tagged with the commit SHA.
-# The default-branch pipeline skips building and promotes the same image tag
-# to production, so release-* must be fast-forward-merged into the default
-# branch (same commit SHA). If the SHA differs, e2e/deploy fail on the missing
-# tag instead of deploying an unverified image.
 
 build:backend:
   stage: build

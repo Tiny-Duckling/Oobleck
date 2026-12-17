@@ -1,6 +1,7 @@
 //! Unit and integration tests for attempt and history serialization.
 
-use chrono::Utc;
+use jiff::Timestamp;
+use jiff_sqlx::ToSqlx;
 use oobleck_backend::routes::history::{AttemptDetailDto, AttemptDto};
 use uuid::Uuid;
 
@@ -12,7 +13,7 @@ fn in_progress_attempt_dto_has_total_questions_and_none_score() {
         quiz_title: "GRE Vocabulary Set 1".to_string(),
         score: None,
         total_questions: 10,
-        started_at: Utc::now(),
+        started_at: Timestamp::now().to_sqlx(),
         submitted_at: None,
     };
 
@@ -30,8 +31,8 @@ fn completed_attempt_dto_has_score_and_total_questions() {
         quiz_title: "Math Basics".to_string(),
         score: Some(8),
         total_questions: 10,
-        started_at: Utc::now(),
-        submitted_at: Some(Utc::now()),
+        started_at: Timestamp::now().to_sqlx(),
+        submitted_at: Some(Timestamp::now().to_sqlx()),
     };
 
     let json = serde_json::to_value(&attempt).expect("serialization failed");
@@ -49,7 +50,7 @@ fn attempt_detail_dto_has_non_optional_total_questions() {
         score: None,
         total_questions: 25,
         submitted_at: None,
-        started_at: Utc::now(),
+        started_at: Timestamp::now().to_sqlx(),
         results: vec![],
     };
 

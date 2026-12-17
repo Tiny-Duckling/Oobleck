@@ -413,8 +413,17 @@ pub async fn generate_quiz(
             .await?
             .ok_or_else(|| AppError::NotFound("subject not found".into()))?;
 
+    // Only draw from original quizzes: generated quizzes contain copied
+    // questions with the same subject_id, which must not refill the pool.
     let selected: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM questions WHERE subject_id = $1 ORDER BY random() LIMIT $2",
+        r#"
+        SELECT qs.id
+        FROM questions qs
+        JOIN quizzes q ON q.id = qs.quiz_id
+        WHERE qs.subject_id = $1 AND NOT q.is_generated
+        ORDER BY random()
+        LIMIT $2
+        "#,
     )
     .bind(subject_id)
     .bind(count)
