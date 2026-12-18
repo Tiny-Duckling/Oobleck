@@ -11,13 +11,6 @@ stages:
   - e2e
   - deploy
 
-# Images are pushed to the OCI registry/repository prefix in REGISTRY_IMAGE
-# (default: GitHub Container Registry). A different registry only needs these
-# CI/CD variables changed. Authentication uses masked variables REGISTRY_USER
-# and REGISTRY_PASSWORD (a token with write:packages/read:packages scope).
-variables:
-  REGISTRY_IMAGE: ghcr.io/tiny-duckling/oobleck
-
 default:
   interruptible: true
   retry:
