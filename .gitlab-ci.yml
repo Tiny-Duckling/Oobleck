@@ -181,7 +181,7 @@ security:npm:
     # Enables TLS between the DinD service and this job's Docker CLI.
     DOCKER_TLS_CERTDIR: "/certs"
     REGISTRY_HOST: "ghcr.io"
-    REGISTRY_IMAGE_PREFIX: "ghcr.io/tiny-duckling/oobleck"
+    REGISTRY_IMAGE_PREFIX: "tiny-duckling/oobleck"
   before_script:
     - |
       set -eu
@@ -195,8 +195,8 @@ security:npm:
     - |
       set -eu
 
-      image="$REGISTRY_IMAGE_PREFIX/$SERVICE:$CI_COMMIT_SHA"
-      cache="$REGISTRY_IMAGE_PREFIX/$SERVICE:buildcache"
+      image="$REGISTRY_HOST/$REGISTRY_IMAGE_PREFIX/$SERVICE:$CI_COMMIT_SHA"
+      cache="$REGISTRY_HOST/$REGISTRY_IMAGE_PREFIX/$SERVICE:buildcache"
 
       docker buildx create \
         --name "builder-${CI_JOB_ID}" \
@@ -238,7 +238,7 @@ verify-images:
   image: docker:29-cli
   variables:
     REGISTRY_HOST: "ghcr.io"
-    REGISTRY_IMAGE_PREFIX: "ghcr.io/tiny-duckling/oobleck"
+    REGISTRY_IMAGE_PREFIX: "tiny-duckling/oobleck"
   before_script:
     - |
       set -eu
@@ -253,7 +253,7 @@ verify-images:
       set -eu
 
       for service in backend frontend; do
-        image="$REGISTRY_IMAGE_PREFIX/$SERVICE:$CI_COMMIT_SHA"
+        image="$REGISTRY_HOST/$REGISTRY_IMAGE_PREFIX/$SERVICE:$CI_COMMIT_SHA"
 
         if ! docker buildx imagetools inspect "$image" >/dev/null 2>&1; then
           echo "ERROR: Missing or inaccessible image: $image" >&2
