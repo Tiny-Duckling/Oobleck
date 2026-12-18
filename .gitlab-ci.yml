@@ -168,7 +168,7 @@ security:npm:
   stage: security
   extends: .node
   needs:
-    - validate-frontend
+    - validate:frontend
   script:
     - cd frontend
     - npm audit --omit=dev --audit-level=high
@@ -185,15 +185,15 @@ security:npm:
   services:
     - docker:29-dind
   variables:
-    DOCKER_HOST: tcp://docker:2376
+    # Enables TLS between the DinD service and this job's Docker CLI.
     DOCKER_TLS_CERTDIR: "/certs"
-    DOCKER_TLS_VERIFY: "1"
-    DOCKER_CERT_PATH: "/certs/client"
+    REGISTRY_HOST: "ghcr.io"
+    REGISTRY_IMAGE_PREFIX: "ghcr.io/tiny-duckling/oobleck"
   before_script:
     - |
       set -eu
       if [ -z "$REGISTRY_USERNAME" ] || [ -z "$REGISTRY_PASSWORD" ] || [ -z "$REGISTRY_IMAGE_PREFIX" ]; then
-        echo "Set REGISTRY_USERNAME, REGISTRY_PASSWORD, and REGISTRY_IMAGE_PREFIX (or the GHCR_* equivalents)." >&2
+        echo "Set REGISTRY_USERNAME, REGISTRY_PASSWORD, and REGISTRY_IMAGE_PREFIX." >&2
         exit 1
       fi
 
@@ -243,15 +243,18 @@ verify-images:
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $ROLLBACK_SHA == null'
   image: docker:29-cli
-  services:
-    - name: docker:29-dind
   variables:
-    DOCKER_HOST: tcp://docker:2376
-    DOCKER_TLS_CERTDIR: "/certs"
-    DOCKER_TLS_VERIFY: "1"
-    DOCKER_CERT_PATH: "/certs/client"
+    REGISTRY_HOST: "ghcr.io"
+    REGISTRY_IMAGE_PREFIX: "ghcr.io/tiny-duckling/oobleck"
   before_script:
-  - printf '%s' "$REGISTRY_PASSWORD" | docker login "$REGISTRY_HOST" -u "$REGISTRY_USERNAME" --password-stdin
+    - |
+      set -eu
+      if [ -z "$REGISTRY_USERNAME" ] || [ -z "$REGISTRY_PASSWORD" ]; then
+        echo "Define REGISTRY_USERNAME and REGISTRY_PASSWORD in GitLab CI/CD variables." >&2
+        exit 1
+      fi
+
+      printf '%s' "$REGISTRY_PASSWORD" | docker login "$REGISTRY_HOST" -u "$REGISTRY_USERNAME" --password-stdin
   script:
     - |
       set -eu
