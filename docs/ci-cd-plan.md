@@ -52,7 +52,7 @@ What the pipeline has to work with:
                                                                                     └─► record last-good tag
 ```
 
-Registry: **GitLab Container Registry** (`registry.gitlab.com/tiny-duckling/oobleck`).
+Registry: **GitHub Container Registry** (`ghcr.io/tiny-duckling/oobleck`).
 
 ```text
 SERVERS
@@ -190,7 +190,7 @@ Rather than maintaining multiple compose files for different environments (which
     build: ./frontend
   ```
   - In local dev: defaults to building from source (`./backend`, `./frontend`).
-  - In pre-prod & prod: `.env` sets `BACKEND_IMAGE` and `FRONTEND_IMAGE` to registry tags (e.g. `$CI_REGISTRY_IMAGE/backend:$IMAGE_TAG`), so Compose pulls pre-built images without compiling on the server.
+  - In pre-prod & prod: `.env` sets `REGISTRY_IMAGE=ghcr.io/tiny-duckling/oobleck`, and `deploy.sh` derives `BACKEND_IMAGE` and `FRONTEND_IMAGE` as `$REGISTRY_IMAGE/{backend,frontend}:$IMAGE_TAG`, so Compose pulls pre-built images without compiling on the server.
 - **Port Exposure:**
   - Backend: Publish no host port in production. Set `BACKEND_PORT_MAPPING=""` in production `.env` (or map only to `127.0.0.1:4000:4000` in dev).
   - Frontend: Bind to localhost behind Caddy in production via `FRONTEND_BIND=127.0.0.1` and `FRONTEND_PORT=8080`.
@@ -221,7 +221,7 @@ Staging uses the same scripts with a separate directory, `COMPOSE_PROJECT_NAME=o
 
 1. Developer pushes directly to a release branch (e.g. `release-v1.2.0` or `release-2026.11`).
 2. CI runs validation, tests, and security scans.
-3. CI builds backend and frontend images tagged `:sha-$CI_COMMIT_SHA` and pushes to the GitLab Container Registry.
+3. CI builds backend and frontend images tagged `:sha-$CI_COMMIT_SHA` and pushes to the GitHub Container Registry.
 4. `deploy-preproduction` SSHes to the Pre-Production host (`/opt/oobleck-staging`):
    - Sets `IMAGE_TAG=$CI_COMMIT_SHA` and executes `./deploy.sh`.
    - Runs database migrations automatically on backend container startup.
@@ -281,8 +281,8 @@ Because Pre-Production runs migrations before Production:
 | `SSH_PRIVATE_KEY` | GitLab CI **File** variable, protected + masked where possible | deploy jobs |
 | `SSH_KNOWN_HOSTS` | GitLab CI variable | deploy jobs |
 | `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_PATH` | GitLab CI variables | deploy jobs |
-| Registry read token | VPS `docker login` config | `docker compose pull` |
-| Registry push credentials | GitLab predefined `CI_REGISTRY_USER/PASSWORD` | build jobs |
+| `GHCR_USER` / `GHCR_TOKEN` (read:packages) | VPS `.env` (600) or `docker login` config | `docker compose pull` |
+| `GHCR_USER` / `GHCR_TOKEN` (write:packages) | GitLab CI masked variables | build and e2e jobs |
 
 Rules:
 
@@ -293,7 +293,7 @@ Rules:
 ## 7. GitLab project setup checklist
 
 - [ ] Register a runner with a Docker executor. If using Docker-in-Docker for image builds, it must be privileged; alternatively use rootless Buildah. Prefer a dedicated runner over sharing a general-purpose one.
-- [ ] Enable Container Registry and create a read-only deploy token for the VPS.
+- [ ] Create a GitHub PAT with `read:packages` for the VPS, and one with `write:packages` for GitLab CI.
 - [ ] Add protected CI/CD variables listed in §6.8.
 - [ ] Protect `main`; require a green pipeline and (optionally) one approval.
 - [ ] Create environments `staging` and `production`; mark `production` as protected.
@@ -396,7 +396,7 @@ Rules:
 2. Staging on a separate VPS or the same host with a separate compose project.
 3. GitLab tier: is Dependency Scanning available, or do we rely on CLI audits?
 4. TLS: Caddy in compose vs. host Caddy vs. host nginx + certbot.
-5. Registry visibility: private with a deploy token (recommended) vs. public.
+5. Registry visibility: private GHCR packages with a read-only PAT (recommended) vs. public.
 6. Notification channel for failed deploys (Slack, email, GitLab only).
 7. Coverage targets and whether coverage is blocking from day one or after a month.
 
@@ -478,7 +478,7 @@ compose-config:
   image: docker:29-cli
   variables:
     IMAGE_TAG: ci
-    REGISTRY_IMAGE: registry.example.com/group/project
+    REGISTRY_IMAGE: ghcr.io/tiny-duckling/oobleck
   script:
     - docker compose config -q
 
@@ -527,15 +527,15 @@ build:backend:
     DOCKER_TLS_CERTDIR: "/certs"
   needs: [fmt, clippy, backend-test]
   before_script:
-    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
   script:
     - |
-      TAGS="--tag $CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHA"
-      [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ] && TAGS="$TAGS --tag $CI_REGISTRY_IMAGE/backend:latest"
-      [ -n "$CI_COMMIT_TAG" ] && TAGS="$TAGS --tag $CI_REGISTRY_IMAGE/backend:$CI_COMMIT_TAG"
+      TAGS="--tag $REGISTRY_IMAGE/backend:$CI_COMMIT_SHA"
+      [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ] && TAGS="$TAGS --tag $REGISTRY_IMAGE/backend:latest"
+      [ -n "$CI_COMMIT_TAG" ] && TAGS="$TAGS --tag $REGISTRY_IMAGE/backend:$CI_COMMIT_TAG"
       docker buildx build --push $TAGS \
-        --cache-from "type=registry,ref=$CI_REGISTRY_IMAGE/backend:buildcache" \
-        --cache-to "type=registry,ref=$CI_REGISTRY_IMAGE/backend:buildcache,mode=max" \
+        --cache-from "type=registry,ref=$REGISTRY_IMAGE/backend:buildcache" \
+        --cache-to "type=registry,ref=$REGISTRY_IMAGE/backend:buildcache,mode=max" \
         backend
 
 # build:frontend mirrors build:backend with frontend/.

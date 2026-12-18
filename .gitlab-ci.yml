@@ -11,6 +11,13 @@ stages:
   - e2e
   - deploy
 
+# Images are pushed to the OCI registry/repository prefix in REGISTRY_IMAGE
+# (default: GitHub Container Registry). A different registry only needs these
+# CI/CD variables changed. Authentication uses masked variables REGISTRY_USER
+# and REGISTRY_PASSWORD (a token with write:packages/read:packages scope).
+variables:
+  REGISTRY_IMAGE: ghcr.io/tiny-duckling/oobleck
+
 default:
   interruptible: true
   retry:
@@ -148,7 +155,7 @@ security:cargo:
   stage: security
   extends: .rust
   needs:
-    - validate-backend
+    - validate:backend
   before_script:
     - apt-get update -qq
     - DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends pkg-config libssl-dev
@@ -170,7 +177,7 @@ security:npm:
 # Stage: build
 # ---------------------------------------------------------------------------
 
-build:backend:
+.docker-build:
   stage: build
   rules:
     - if: $CI_COMMIT_BRANCH =~ /^release-.*$/
@@ -178,35 +185,89 @@ build:backend:
   services:
     - docker:29-dind
   variables:
+    DOCKER_HOST: tcp://docker:2376
     DOCKER_TLS_CERTDIR: "/certs"
+    DOCKER_TLS_VERIFY: "1"
+    DOCKER_CERT_PATH: "/certs/client"
   before_script:
-    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - |
+      set -eu
+      if [ -z "$REGISTRY_USERNAME" ] || [ -z "$REGISTRY_PASSWORD" ] || [ -z "$REGISTRY_IMAGE_PREFIX" ]; then
+        echo "Set REGISTRY_USERNAME, REGISTRY_PASSWORD, and REGISTRY_IMAGE_PREFIX (or the GHCR_* equivalents)." >&2
+        exit 1
+      fi
+
+      printf '%s' "$REGISTRY_PASSWORD" | docker login "$REGISTRY_HOST" -u "$REGISTRY_USERNAME" --password-stdin
   script:
     - |
-      docker buildx build --push \
-        --tag "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHA" \
-        --cache-from "type=registry,ref=$CI_REGISTRY_IMAGE/backend:buildcache" \
-        --cache-to "type=registry,ref=$CI_REGISTRY_IMAGE/backend:buildcache,mode=max" \
-        backend
+      set -eu
+
+      image="$REGISTRY_IMAGE_PREFIX/$SERVICE:$CI_COMMIT_SHA"
+      cache="$REGISTRY_IMAGE_PREFIX/$SERVICE:buildcache"
+
+      docker buildx create \
+        --name "builder-${CI_JOB_ID}" \
+        --driver docker-container \
+        --use
+
+      docker buildx inspect --bootstrap
+
+      if docker buildx imagetools inspect "$image" >/dev/null 2>&1; then
+        echo "Image already exists; skipping build: $image"
+      else
+        echo "Building $SERVICE: $CI_COMMIT_SHA"
+
+        docker buildx build \
+          --pull \
+          --push \
+          --tag "$image" \
+          --cache-from "type=registry,ref=$cache" \
+          --cache-to "type=registry,ref=$cache,mode=max" \
+          "./$SERVICE"
+
+        echo "Successfully built and pushed: $image"
+      fi
+
+build:backend:
+  extends: .docker-build
+  variables:
+    SERVICE: backend
 
 build:frontend:
+  extends: .docker-build
+  variables:
+    SERVICE: frontend
+
+verify-images:
   stage: build
   rules:
-    - if: $CI_COMMIT_BRANCH =~ /^release-.*$/
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $ROLLBACK_SHA == null'
   image: docker:29-cli
   services:
-    - docker:29-dind
+    - name: docker:29-dind
   variables:
+    DOCKER_HOST: tcp://docker:2376
     DOCKER_TLS_CERTDIR: "/certs"
+    DOCKER_TLS_VERIFY: "1"
+    DOCKER_CERT_PATH: "/certs/client"
   before_script:
-    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  - printf '%s' "$REGISTRY_PASSWORD" | docker login "$REGISTRY_HOST" -u "$REGISTRY_USERNAME" --password-stdin
   script:
     - |
-      docker buildx build --push \
-        --tag "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHA" \
-        --cache-from "type=registry,ref=$CI_REGISTRY_IMAGE/frontend:buildcache" \
-        --cache-to "type=registry,ref=$CI_REGISTRY_IMAGE/frontend:buildcache,mode=max" \
-        frontend
+      set -eu
+
+      for service in backend frontend; do
+        image="$REGISTRY_IMAGE_PREFIX/$SERVICE:$CI_COMMIT_SHA"
+
+        if ! docker buildx imagetools inspect "$image" >/dev/null 2>&1; then
+          echo "ERROR: Missing or inaccessible image: $image" >&2
+          echo "Build and validate the image from a release-* branch." >&2
+          echo "Then fast-forward merge the same commit into $CI_DEFAULT_BRANCH." >&2
+          exit 1
+        fi
+
+        echo "Verified release image: $image"
+      done
 
 # ---------------------------------------------------------------------------
 # Stage: e2e
@@ -225,9 +286,13 @@ build:frontend:
     POSTGRES_DB: ci_e2e
     JWT_SECRET: ci-only-secret-at-least-32-characters-long
   before_script:
-    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
-    - export BACKEND_IMAGE="$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHA"
-    - export FRONTEND_IMAGE="$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHA"
+    - |
+      REGISTRY="${REGISTRY_IMAGE%%/*}"
+      : "${REGISTRY_USER:?REGISTRY_USER CI/CD variable is required}"
+      : "${REGISTRY_PASSWORD:?REGISTRY_PASSWORD CI/CD variable is required}"
+      printf '%s' "$REGISTRY_PASSWORD" | docker login "$REGISTRY" -u "$REGISTRY_USER" --password-stdin
+    - export BACKEND_IMAGE="$REGISTRY_IMAGE/backend:$CI_COMMIT_SHA"
+    - export FRONTEND_IMAGE="$REGISTRY_IMAGE/frontend:$CI_COMMIT_SHA"
     - docker compose pull backend frontend
     - docker compose up -d --wait --wait-timeout 180
     - |
@@ -238,8 +303,8 @@ build:frontend:
       docker compose exec -T frontend wget -q -O /dev/null http://127.0.0.1/
   after_script:
     - |
-      export BACKEND_IMAGE="$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHA"
-      export FRONTEND_IMAGE="$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHA"
+      export BACKEND_IMAGE="$REGISTRY_IMAGE/backend:$CI_COMMIT_SHA"
+      export FRONTEND_IMAGE="$REGISTRY_IMAGE/frontend:$CI_COMMIT_SHA"
       docker compose down -v --remove-orphans || true
 
 e2e-api:

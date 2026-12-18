@@ -13,4 +13,4 @@ fi
 
 LAST_GOOD="$(cat .last_good_tag)"
 echo "Initiating rollback to last known good tag: ${LAST_GOOD}"
-IMAGE_TAG="$LAST_GOOD" "$SCRIPT_DIR/deploy.sh"
+ROLLBACK=1 IMAGE_TAG="$LAST_GOOD" "$SCRIPT_DIR/deploy.sh"

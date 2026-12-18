@@ -21,6 +21,14 @@ if [ -f .env ]; then
   set +a
 fi
 
+: "${REGISTRY_IMAGE:?REGISTRY_IMAGE is required (e.g. ghcr.io/tiny-duckling/oobleck)}"
+
+# Authenticate to GHCR when a read token is configured (private packages).
+if [ -n "${GHCR_TOKEN:-}" ]; then
+  : "${GHCR_USER:?GHCR_USER is required when GHCR_TOKEN is set}"
+  printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+fi
+
 # Pre-deploy backup (skip on first deploy).
 if [ -n "$($COMPOSE ps --status running -q db 2>/dev/null)" ]; then
   mkdir -p backups
@@ -30,11 +38,9 @@ if [ -n "$($COMPOSE ps --status running -q db 2>/dev/null)" ]; then
     | sort -rn | tail -n +8 | cut -d' ' -f2- | xargs -r rm -- 2>/dev/null || true
 fi
 
-# Export image tags and pull
-if [ -n "${REGISTRY_IMAGE:-}" ]; then
-  export BACKEND_IMAGE="${REGISTRY_IMAGE}/backend:${IMAGE_TAG}"
-  export FRONTEND_IMAGE="${REGISTRY_IMAGE}/frontend:${IMAGE_TAG}"
-fi
+# Export GHCR image references and pull
+export BACKEND_IMAGE="${REGISTRY_IMAGE}/backend:${IMAGE_TAG}"
+export FRONTEND_IMAGE="${REGISTRY_IMAGE}/frontend:${IMAGE_TAG}"
 
 $COMPOSE pull backend frontend
 $COMPOSE up -d --wait --wait-timeout 180
@@ -56,7 +62,11 @@ if [ "$HEALTH_OK" -ne 1 ]; then
   exit 1
 fi
 
-[ -n "$PREVIOUS" ] && printf '%s' "$PREVIOUS" > .last_good_tag
+# On a rollback, IMAGE_TAG is already the last known good tag. Rotating
+# .last_good_tag here would record the bad tag we rolled back from instead.
+if [ "${ROLLBACK:-0}" != "1" ] && [ -n "$PREVIOUS" ]; then
+  printf '%s' "$PREVIOUS" > .last_good_tag
+fi
 printf '%s' "$IMAGE_TAG" > .current_tag
 
 # Clean up dangling images
