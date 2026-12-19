@@ -71,7 +71,7 @@ docker buildx inspect --bootstrap
 if docker buildx imagetools inspect "$image" >/dev/null 2>&1; then
   echo "Image already exists; skipping build: $image"
   exit 0
-
+fi
 
 echo "Building ${SERVICE}: ${CI_COMMIT_SHA}"
 

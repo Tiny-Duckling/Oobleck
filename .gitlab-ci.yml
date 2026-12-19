@@ -11,6 +11,10 @@ stages:
   - e2e
   - deploy
 
+variables:
+  REGISTRY_HOST: "ghcr.io"
+  REGISTRY_IMAGE_PREFIX: "tiny-duckling/oobleck"
+
 default:
   interruptible: true
   retry:
@@ -75,7 +79,7 @@ validate:shell:
   image: koalaman/shellcheck-alpine:v0.12.0
   script:
     - shellcheck deploy/deploy.sh deploy/rollback.sh tests/hurl/run.sh
-    - shellcheck -s sh backend/docker-entrypoint.sh ci/build-image.sh
+    - shellcheck -s sh backend/docker-entrypoint.sh ci/build-image.sh ci/e2e.sh
 
 validate:dockerfiles:
   stage: validate
@@ -182,8 +186,6 @@ security:npm:
     DOCKER_TLS_CERTDIR: "/certs"
     DOCKER_TLS_VERIFY: "1"
     DOCKER_CERT_PATH: "/certs/client"
-    REGISTRY_HOST: "ghcr.io"
-    REGISTRY_IMAGE_PREFIX: "tiny-duckling/oobleck"
   script:
     - sh ci/build-image.sh
 
@@ -202,9 +204,6 @@ verify-images:
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   image: docker:29-cli
-  variables:
-    REGISTRY_HOST: "ghcr.io"
-    REGISTRY_IMAGE_PREFIX: "tiny-duckling/oobleck"
   before_script:
     - |
       set -eu
@@ -247,59 +246,9 @@ verify-images:
     POSTGRES_DB: ci_e2e
     JWT_SECRET: ci-only-secret-at-least-32-characters-long
   before_script:
-    - |
-      set -eu
+    - sh ci/e2e.sh
 
-      for _ in $(seq 1 60); do
-        if [ -s "${DOCKER_CERT_PATH}/ca.pem" ] && \
-           [ -s "${DOCKER_CERT_PATH}/cert.pem" ] && \
-           [ -s "${DOCKER_CERT_PATH}/key.pem" ]; then
-          break
-        fi
-        sleep 1
-      done
-      for f in ca.pem cert.pem key.pem; do
-        if [ ! -s "${DOCKER_CERT_PATH}/$f" ]; then
-          echo "DinD TLS cert ${DOCKER_CERT_PATH}/$f not ready after 60 seconds." >&2
-          exit 1
-        fi
-      done
-
-      ready=0
-      for _ in $(seq 1 60); do
-        if docker info >/dev/null 2>&1; then
-          ready=1
-          break
-        fi
-        sleep 1
-      done
-      if [ "$ready" -ne 1 ]; then
-        echo "Docker daemon did not become ready within 60 seconds." >&2
-        docker info >/dev/null || true
-        exit 1
-      fi
-    - |
-      REGISTRY="${REGISTRY_IMAGE%%/*}"
-      : "${REGISTRY_USER:?REGISTRY_USER CI/CD variable is required}"
-      : "${REGISTRY_PASSWORD:?REGISTRY_PASSWORD CI/CD variable is required}"
-      printf '%s' "$REGISTRY_PASSWORD" | docker login "$REGISTRY" -u "$REGISTRY_USER" --password-stdin
-    - export BACKEND_IMAGE="$REGISTRY_IMAGE/backend:$CI_COMMIT_SHA"
-    - export FRONTEND_IMAGE="$REGISTRY_IMAGE/frontend:$CI_COMMIT_SHA"
-    - docker compose pull backend frontend
-    - docker compose up -d --wait --wait-timeout 180
-    - |
-      for _ in $(seq 1 30); do
-        docker compose exec -T frontend wget -q -O /dev/null http://127.0.0.1/ && break
-        sleep 1
-      done
-      docker compose exec -T frontend wget -q -O /dev/null http://127.0.0.1/
-  after_script:
-    - |
-      export BACKEND_IMAGE="$REGISTRY_IMAGE/backend:$CI_COMMIT_SHA"
-      export FRONTEND_IMAGE="$REGISTRY_IMAGE/frontend:$CI_COMMIT_SHA"
-      docker compose down -v --remove-orphans || true
-
-e2e-api:
+e2e:api:
   extends: .e2e
   script:
     - mkdir -p tests/hurl/report && chmod 777 tests/hurl/report
@@ -321,7 +270,7 @@ e2e-api:
     reports:
       junit: tests/hurl/report/junit.xml
 
-e2e-browser:
+e2e:browser:
   extends: .e2e
   script:
     - |
