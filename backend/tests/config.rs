@@ -1,9 +1,9 @@
-//! Integration tests for CORS origin parsing/validation.
+//! Integration tests for configuration parsing/validation.
 //!
 //! Lives in the separate `tests/` folder (integration tests, not inline unit
 //! tests), exercising the public API of the `oobleck_backend` library crate.
 
-use oobleck_backend::config::parse_origin;
+use oobleck_backend::config::{parse_origin, parse_port, DEFAULT_PORT};
 
 fn origin(raw: &str) -> String {
     parse_origin(raw).unwrap().to_str().unwrap().to_string()
@@ -57,4 +57,22 @@ fn rejects_paths_queries_and_fragments() {
 fn rejects_credentials() {
     assert!(parse_origin("http://user:pass@example.com").is_err());
     assert!(parse_origin("http://user@example.com").is_err());
+}
+
+#[test]
+fn port_defaults_only_when_unset() {
+    assert_eq!(parse_port(None).unwrap(), DEFAULT_PORT);
+}
+
+#[test]
+fn accepts_valid_ports() {
+    assert_eq!(parse_port(Some("8080")).unwrap(), 8080);
+    assert_eq!(parse_port(Some("65535")).unwrap(), 65535);
+}
+
+#[test]
+fn rejects_invalid_ports_instead_of_falling_back() {
+    for raw in ["", "abc", "0", "-1", "65536", "4000 ", "40OO"] {
+        assert!(parse_port(Some(raw)).is_err(), "{raw:?} should be rejected");
+    }
 }

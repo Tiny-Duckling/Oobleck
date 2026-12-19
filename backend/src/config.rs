@@ -16,11 +16,32 @@ pub enum ConfigError {
         "invalid CORS origin {0:?} (expected scheme://host[:port], e.g. http://localhost:5173)"
     )]
     InvalidCorsOrigin(String),
+
+    #[error("PORT must be an integer between 1 and 65535 (got {0:?})")]
+    InvalidPort(String),
 }
 
 impl ConfigError {
     fn var(name: &'static str) -> Result<String, Self> {
         std::env::var(name).map_err(|_| Self::MissingEnv(name))
+    }
+}
+
+/// Listen port used when `PORT` is not set. Kept in one place; the Docker
+/// healthcheck and nginx `proxy_pass` must be updated if this changes.
+pub const DEFAULT_PORT: u16 = 4000;
+
+/// Parse the optional `PORT` variable: absent uses the default, present must
+/// be a valid non-zero `u16`. Invalid values fail startup instead of silently
+/// falling back, so a typo cannot surface later as an nginx 502.
+pub fn parse_port(raw: Option<&str>) -> Result<u16, ConfigError> {
+    match raw {
+        None => Ok(DEFAULT_PORT),
+        Some(value) => value
+            .parse::<u16>()
+            .ok()
+            .filter(|port| *port != 0)
+            .ok_or_else(|| ConfigError::InvalidPort(value.to_string())),
     }
 }
 
@@ -80,10 +101,13 @@ impl Config {
             return Err(ConfigError::WeakJwtSecret(jwt_secret.len()));
         }
 
-        let port = std::env::var("PORT")
-            .ok()
-            .and_then(|p| p.parse().ok())
-            .unwrap_or(4000);
+        let port = match std::env::var("PORT") {
+            Ok(raw) => parse_port(Some(&raw))?,
+            Err(std::env::VarError::NotPresent) => parse_port(None)?,
+            Err(std::env::VarError::NotUnicode(_)) => {
+                return Err(ConfigError::InvalidPort("<non-unicode>".to_string()));
+            }
+        };
 
         let cors_origins = std::env::var("CORS_ORIGINS")
             .unwrap_or_else(|_| "http://localhost:5173,http://127.0.0.1:5173".to_string())

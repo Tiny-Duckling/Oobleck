@@ -6,37 +6,32 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
     volumes:
-      # PostgreSQL 18+ keeps PGDATA in a versioned subdirectory
-      # (/var/lib/postgresql/18/docker), so mount the parent directory.
-      # Mounting /var/lib/postgresql/data would put the data outside pgdata.
       - pgdata:/var/lib/postgresql
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:?set POSTGRES_USER in .env} -d ${POSTGRES_DB:?set POSTGRES_DB in .env}"]
-      interval: 3s
-      timeout: 3s
-      retries: 15
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   backend:
     image: ${BACKEND_IMAGE:-oobleck-backend:local}
     build: ./backend
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:?set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:?set POSTGRES_DB in .env}
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
-      PORT: 4000
       RUST_LOG: ${RUST_LOG:-oobleck_backend=info,tower_http=info}
-    ports:
-      - "${BACKEND_PORT_MAPPING:-127.0.0.1:4000:4000}"
     depends_on:
       db:
         condition: service_healthy
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:4000/api/health || exit 1"]
       interval: 5s
       timeout: 3s
       retries: 10
       start_period: 10s
-    restart: unless-stopped
 
   frontend:
     image: ${FRONTEND_IMAGE:-oobleck-frontend:local}

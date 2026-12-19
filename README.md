@@ -74,7 +74,7 @@ cp .env.example .env   # gitignored; never commit this file
 # Edit backend/.env and set real values:
 #   DATABASE_URL=postgres://quizadmin:<your-password>@localhost:5432/quizdevdb02
 #   JWT_SECRET=<output of: openssl rand -base64 48>   (>= 32 chars, required)
-#   PORT=4000
+#   PORT=4000   (optional; defaults to 4000)
 #   CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173   (optional)
 
 cargo run --bin seed      # run migrations + load 3 sample quizzes
@@ -97,8 +97,9 @@ npm install
 npm run dev            # http://localhost:5173 (proxies /api to localhost:4000)
 ```
 
-The frontend calls the API at `http://localhost:4000` by default; override with
-`VITE_API_BASE` (e.g. in `frontend/.env`).
+The frontend calls the API with a relative base (`/api`); during `npm run dev`
+the Vite dev server proxies it to `http://localhost:4000`. Override with
+`VITE_API_BASE` (e.g. in `frontend/.env`) to target a different origin.
 
 ## Docker
 
@@ -106,7 +107,7 @@ The whole stack (PostgreSQL + API + frontend) can run with Docker Compose:
 
 ```bash
 cp .env.example .env     # root .env, gitignored; fill in POSTGRES_PASSWORD + JWT_SECRET
-docker compose up --build      # frontend on http://localhost:8080, API on :4000
+docker compose up --build      # frontend + API via http://localhost:8080
 ```
 
 Compose reads secrets from the root `.env` (auto-loaded) — none are hardcoded

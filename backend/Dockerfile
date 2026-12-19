@@ -31,5 +31,9 @@ COPY --from=build /usr/local/bin/seed_gre /usr/local/bin/seed_gre
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
+# Documentation only; the actual listen port is configurable via PORT
+# (defaults to 4000 in src/config.rs).
+EXPOSE 4000
+
 # Seed (idempotent) then start the API. JWT_SECRET must be provided via env.
 ENTRYPOINT ["docker-entrypoint.sh"]

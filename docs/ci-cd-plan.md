@@ -13,7 +13,7 @@ What the pipeline has to work with:
 - **Backend:** Rust/Axum, SQLx with embedded migrations (`sqlx::migrate!`). No `query!` macros, so compiling does **not** need a live database. `Cargo.lock` is committed.
 - **Frontend:** SvelteKit 5 + TypeScript, static SPA build via `adapter-static`, `package-lock.json` committed.
 - **Runtime:** PostgreSQL 16, backend on `:4000`, frontend nginx on `:80` proxying `/api` to the backend.
-- **Docker:** both services have multi-stage Dockerfiles; root `docker-compose.yml` builds locally and publishes `4000:4000`.
+- **Docker:** both services have multi-stage Dockerfiles; root `docker-compose.yml` builds locally and publishes only the frontend port (the API is reachable only through nginx).
 - **Tests today:** 8 backend tests (CORS parsing only), zero frontend tests.
 - **Checks today:** `npm run check` and `npm run build` pass. `cargo fmt --check` and Clippy are **not clean** (11 warnings, formatting diffs), so strict gates cannot be switched on immediately.
 - **Secrets:** only `.env.example` files are tracked; real `.env` files are gitignored. Good baseline.
@@ -192,7 +192,7 @@ Rather than maintaining multiple compose files for different environments (which
   - In local dev: defaults to building from source (`./backend`, `./frontend`).
   - In pre-prod & prod: `.env` sets `REGISTRY_IMAGE=ghcr.io/tiny-duckling/oobleck`, and `deploy.sh` derives `BACKEND_IMAGE` and `FRONTEND_IMAGE` as `$REGISTRY_IMAGE/{backend,frontend}:$IMAGE_TAG`, so Compose pulls pre-built images without compiling on the server.
 - **Port Exposure:**
-  - Backend: Publish no host port in production. Set `BACKEND_PORT_MAPPING=""` in production `.env` (or map only to `127.0.0.1:4000:4000` in dev).
+  - Backend: No host port is published in any environment; the frontend nginx reaches it over the Compose network at `backend:4000`.
   - Frontend: Bind to localhost behind Caddy in production via `FRONTEND_BIND=127.0.0.1` and `FRONTEND_PORT=8080`.
   - Database: Publishes no host port in any environment; accessed only through internal Compose network.
 - **Healthchecks:**
