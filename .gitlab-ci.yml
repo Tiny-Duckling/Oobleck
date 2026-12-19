@@ -75,7 +75,7 @@ validate:shell:
   image: koalaman/shellcheck-alpine:v0.12.0
   script:
     - shellcheck deploy/deploy.sh deploy/rollback.sh tests/hurl/run.sh
-    - shellcheck -s sh backend/docker-entrypoint.sh
+    - shellcheck -s sh backend/docker-entrypoint.sh ci/build-image.sh
 
 validate:dockerfiles:
   stage: validate
@@ -178,48 +178,14 @@ security:npm:
   services:
     - docker:29-dind
   variables:
-    # Enables TLS between the DinD service and this job's Docker CLI.
+    DOCKER_HOST: tcp://docker:2376
     DOCKER_TLS_CERTDIR: "/certs"
+    DOCKER_TLS_VERIFY: "1"
+    DOCKER_CERT_PATH: "/certs/client"
     REGISTRY_HOST: "ghcr.io"
     REGISTRY_IMAGE_PREFIX: "tiny-duckling/oobleck"
-  before_script:
-    - |
-      set -eu
-      if [ -z "$REGISTRY_USERNAME" ] || [ -z "$REGISTRY_PASSWORD" ] || [ -z "$REGISTRY_IMAGE_PREFIX" ]; then
-        echo "Set REGISTRY_USERNAME, REGISTRY_PASSWORD, and REGISTRY_IMAGE_PREFIX." >&2
-        exit 1
-      fi
-
-      printf '%s' "$REGISTRY_PASSWORD" | docker login "$REGISTRY_HOST" -u "$REGISTRY_USERNAME" --password-stdin
   script:
-    - |
-      set -eu
-
-      image="$REGISTRY_HOST/$REGISTRY_IMAGE_PREFIX/$SERVICE:$CI_COMMIT_SHA"
-      cache="$REGISTRY_HOST/$REGISTRY_IMAGE_PREFIX/$SERVICE:buildcache"
-
-      docker buildx create \
-        --name "builder-${CI_JOB_ID}" \
-        --driver docker-container \
-        --use
-
-      docker buildx inspect --bootstrap
-
-      if docker buildx imagetools inspect "$image" >/dev/null 2>&1; then
-        echo "Image already exists; skipping build: $image"
-      else
-        echo "Building $SERVICE: $CI_COMMIT_SHA"
-
-        docker buildx build \
-          --pull \
-          --push \
-          --tag "$image" \
-          --cache-from "type=registry,ref=$cache" \
-          --cache-to "type=registry,ref=$cache,mode=max" \
-          "./$SERVICE"
-
-        echo "Successfully built and pushed: $image"
-      fi
+    - sh ci/build-image.sh
 
 build:backend:
   extends: .docker-build
@@ -234,7 +200,7 @@ build:frontend:
 verify-images:
   stage: build
   rules:
-    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $ROLLBACK_SHA == null'
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   image: docker:29-cli
   variables:
     REGISTRY_HOST: "ghcr.io"
@@ -242,10 +208,6 @@ verify-images:
   before_script:
     - |
       set -eu
-      if [ -z "$REGISTRY_USERNAME" ] || [ -z "$REGISTRY_PASSWORD" ]; then
-        echo "Define REGISTRY_USERNAME and REGISTRY_PASSWORD in GitLab CI/CD variables." >&2
-        exit 1
-      fi
 
       printf '%s' "$REGISTRY_PASSWORD" | docker login "$REGISTRY_HOST" -u "$REGISTRY_USERNAME" --password-stdin
   script:
@@ -275,13 +237,47 @@ verify-images:
   services:
     - docker:29-dind
   variables:
+    DOCKER_HOST: tcp://docker:2376
     DOCKER_TLS_CERTDIR: "/certs"
+    DOCKER_TLS_VERIFY: "1"
+    DOCKER_CERT_PATH: "/certs/client"
     COMPOSE_PROJECT_NAME: oobleck-e2e
     POSTGRES_USER: ci_e2e
     POSTGRES_PASSWORD: ci_e2e_password
     POSTGRES_DB: ci_e2e
     JWT_SECRET: ci-only-secret-at-least-32-characters-long
   before_script:
+    - |
+      set -eu
+
+      for _ in $(seq 1 60); do
+        if [ -s "${DOCKER_CERT_PATH}/ca.pem" ] && \
+           [ -s "${DOCKER_CERT_PATH}/cert.pem" ] && \
+           [ -s "${DOCKER_CERT_PATH}/key.pem" ]; then
+          break
+        fi
+        sleep 1
+      done
+      for f in ca.pem cert.pem key.pem; do
+        if [ ! -s "${DOCKER_CERT_PATH}/$f" ]; then
+          echo "DinD TLS cert ${DOCKER_CERT_PATH}/$f not ready after 60 seconds." >&2
+          exit 1
+        fi
+      done
+
+      ready=0
+      for _ in $(seq 1 60); do
+        if docker info >/dev/null 2>&1; then
+          ready=1
+          break
+        fi
+        sleep 1
+      done
+      if [ "$ready" -ne 1 ]; then
+        echo "Docker daemon did not become ready within 60 seconds." >&2
+        docker info >/dev/null || true
+        exit 1
+      fi
     - |
       REGISTRY="${REGISTRY_IMAGE%%/*}"
       : "${REGISTRY_USER:?REGISTRY_USER CI/CD variable is required}"
