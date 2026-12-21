@@ -93,11 +93,11 @@ Migrations also run automatically on server startup.
 
 ```bash
 cd frontend
-npm install
-npm run dev            # http://localhost:5173 (proxies /api to localhost:4000)
+bun install
+bun run dev            # http://localhost:5173 (proxies /api to localhost:4000)
 ```
 
-The frontend calls the API with a relative base (`/api`); during `npm run dev`
+The frontend calls the API with a relative base (`/api`); during `bun run dev`
 the Vite dev server proxies it to `http://localhost:4000`. Override with
 `VITE_API_BASE` (e.g. in `frontend/.env`) to target a different origin.
 
@@ -128,7 +128,7 @@ Compose fails fast with an error.
   health-checked before the backend starts.
 
 The frontend calls the API with a **relative** base (`/api`) by default: during
-`npm run dev` the Vite dev server proxies `/api` to `http://localhost:4000`,
+`bun run dev` the Vite dev server proxies `/api` to `http://localhost:4000`,
 and in Docker nginx handles the proxying. Set `VITE_API_BASE` to target a
 different origin instead.
 
@@ -138,14 +138,14 @@ different origin instead.
   `CREATEDB` (`#[sqlx::test]` creates an isolated database per DB test), e.g.
   `cd backend && DATABASE_URL=postgres://test:test@localhost:5432/test cargo test --workspace --all-targets`.
   CI runs this against the `postgres` service container.
-- **Frontend unit:** `cd frontend && npm test`
+- **Frontend unit:** `cd frontend && bun run test`
 - **API end-to-end (Hurl):** with the stack running (`docker compose up -d --build`),
   run `tests/hurl/run.sh http://localhost:8080 all`. The `all` suite covers health,
   auth, quiz taking, attempts and access control. Use `tests/hurl/run.sh <url> smoke`
   for the read-only checks that are safe against staging/production.
 - **UI end-to-end (Playwright):** with the stack running, install the browser once with
-  `cd frontend && npx playwright install chromium`, then run
-  `PLAYWRIGHT_BASE_URL=http://localhost:8080 npm run test:e2e`. Reports are written to
+  `cd frontend && bunx playwright install chromium`, then run
+  `PLAYWRIGHT_BASE_URL=http://localhost:8080 bun run test:e2e`. Reports are written to
   `frontend/playwright-report/` when `CI=true`.
 
 CI runs both suites in the `e2e` stage against the freshly built `:$CI_COMMIT_SHA`

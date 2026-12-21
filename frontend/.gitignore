@@ -1,25 +1,21 @@
-node_modules
+/node_modules/
 
-# Output
-.output
-.vercel
-.netlify
-.wrangler
-/.svelte-kit
 /build
+/.svelte-kit
+*.tsbuildinfo
+
+/coverage
 /playwright-report
+/blob-report/
 /test-results
+/.playwright/
+/.playwright-cli/
 
-# OS
-.DS_Store
-Thumbs.db
+/.vite/
+vite.config.*.timestamp-*
+.eslintcache
+.stylelintcache
 
-# Env
 .env
 .env.*
 !.env.example
-!.env.test
-
-# Vite
-vite.config.js.timestamp-*
-vite.config.ts.timestamp-*

@@ -1,0 +1,10 @@
+/target/
+/.cargo/
+
+/coverage/
+/lcov.info
+/coverage.xml
+
+.env
+.env.*
+!.env.example

@@ -11,11 +11,11 @@
 What the pipeline has to work with:
 
 - **Backend:** Rust/Axum, SQLx with embedded migrations (`sqlx::migrate!`). No `query!` macros, so compiling does **not** need a live database. `Cargo.lock` is committed.
-- **Frontend:** SvelteKit 5 + TypeScript, static SPA build via `adapter-static`, `package-lock.json` committed.
+- **Frontend:** SvelteKit 5 + TypeScript, static SPA build via `adapter-static`, `bun.lock` committed.
 - **Runtime:** PostgreSQL 16, backend on `:4000`, frontend nginx on `:80` proxying `/api` to the backend.
 - **Docker:** both services have multi-stage Dockerfiles; root `docker-compose.yml` builds locally and publishes only the frontend port (the API is reachable only through nginx).
 - **Tests today:** 8 backend tests (CORS parsing only), zero frontend tests.
-- **Checks today:** `npm run check` and `npm run build` pass. `cargo fmt --check` and Clippy are **not clean** (11 warnings, formatting diffs), so strict gates cannot be switched on immediately.
+- **Checks today:** `bun run check` and `bun run build` pass. `cargo fmt --check` and Clippy are **not clean** (11 warnings, formatting diffs), so strict gates cannot be switched on immediately.
 - **Secrets:** only `.env.example` files are tracked; real `.env` files are gitignored. Good baseline.
 - **Missing for CD:** no health endpoint, no backend healthcheck, no production compose file, no deploy/rollback scripts, no TLS.
 
@@ -82,13 +82,13 @@ workflow:
 | --- | --- | --- | --- |
 | validate | `fmt` | `cargo fmt --all -- --check` | all pipelines |
 | validate | `clippy` | `cargo clippy --all-targets --all-features -- -D warnings` | all pipelines |
-| validate | `frontend-check` | `npm ci` + `npm run check` | all pipelines |
+| validate | `frontend-check` | `bun install --frozen-lockfile` + `bun run check` | all pipelines |
 | validate | `hadolint` | Lint both Dockerfiles | all pipelines |
 | validate | `compose-config` | `docker compose ... config -q` | all pipelines |
 | test | `backend-test` | `cargo test --all-targets` with a Postgres service | all pipelines |
 | test | `frontend-test` | Vitest + coverage | all pipelines |
 | security | `cargo-audit` | RustSec advisories against `Cargo.lock` | all pipelines |
-| security | `npm-audit` | `npm audit --omit=dev --audit-level=high` | all pipelines |
+| security | `bun-audit` | `bun audit --production --audit-level=high` | all pipelines |
 | security | `trivy-fs` | Lockfile/config scan, fail on CRITICAL | all pipelines |
 | security | GitLab SAST + Secret Detection | Security templates | all pipelines |
 | build | `build-backend` | Buildx image, tag `:sha-$CI_COMMIT_SHA` | all pipelines |
@@ -112,10 +112,10 @@ Notes:
 
 - Rust: cache `$CI_PROJECT_DIR/.cargo/{registry,git}` and `backend/target`, keyed on `backend/Cargo.lock`. Set `CARGO_INCREMENTAL=0`.
 - Tool-install jobs (`cargo-audit`, `cargo-llvm-cov`) need a linker and OpenSSL headers in the slim image (`build-essential pkg-config libssl-dev`), plus `rustup component add llvm-tools-preview` for coverage. Alternatively bake a small CI tools image (Phase 6).
-- Node: cache `frontend/node_modules` and `frontend/.svelte-kit`, keyed on `frontend/package-lock.json`.
+- Bun: cache `.bun/install/cache` and `frontend/.svelte-kit`, keyed on `frontend/bun.lock`.
 - Docker: use `buildx` registry cache (`type=registry,ref=...:buildcache,mode=max`) so Dockerfile layers survive runner changes.
 - If `target/` makes caches too large or slow, move to `sccache` backed by object storage; do not block Phase 1 on it.
-- Pin toolchains: add `rust-toolchain.toml` (`channel = "1.94.0"`, components `rustfmt`, `clippy`) and use `rust:1.94-slim-bookworm`; use Node 22 to match the Dockerfile.
+- Pin toolchains: add `rust-toolchain.toml` (`channel = "1.94.0"`, components `rustfmt`, `clippy`) and use `rust:1.94-slim-bookworm`; pin Bun 1.5.0 (`oven/bun:1.5.0-slim`) to match the Dockerfile.
 
 ### 4.4 Artifacts
 
@@ -137,14 +137,14 @@ cargo llvm-cov --workspace --lcov --output-path lcov.info
 cargo llvm-cov report --cobertura --output-path coverage.xml
 
 # Frontend
-npm ci
-npm run check
-npm run build
-npx vitest run --coverage
+bun install --frozen-lockfile
+bun run check
+bun run build
+bunx vitest run --coverage
 
 # Security
 cargo audit
-npm audit --omit=dev --audit-level=high
+bun audit --production --audit-level=high
 trivy fs --severity CRITICAL --exit-code 1 .
 trivy image --severity CRITICAL --exit-code 1 <image>
 hadolint backend/Dockerfile frontend/Dockerfile
@@ -157,7 +157,7 @@ Strict does not mean "turn everything on while the repo is red". Sequence:
 1. **Phase 0:** run `cargo fmt`, fix all Clippy warnings, add first frontend tests, measure coverage.
 2. Enable `fmt` and `clippy -D warnings` as blocking once clean.
 3. Set the coverage floor to the measured baseline, rounded down. Raise it by ~5 points per month toward an agreed target (suggest 70% backend, 60% frontend).
-4. `cargo audit` and `npm audit` block on vulnerabilities. Any temporary ignore must be a tracked file entry with an expiry date and a linked issue.
+4. `cargo audit` and `bun audit` block on vulnerabilities. Any temporary ignore must be a tracked file entry with an expiry date and a linked issue.
 5. Trivy blocks on CRITICAL immediately; HIGH starts as a report and becomes blocking after the first triage pass.
 
 ### 5.3 Required merge checks
@@ -298,7 +298,7 @@ Rules:
 - [ ] Protect `main`; require a green pipeline and (optionally) one approval.
 - [ ] Create environments `staging` and `production`; mark `production` as protected.
 - [ ] Configure registry cleanup (30-day SHA/MR tags).
-- [ ] Enable GitLab SAST, Secret Detection, and Dependency Scanning if the tier includes them. If Dependency Scanning is unavailable (Ultimate feature), `cargo audit` + `npm audit` cover the gap.
+- [ ] Enable GitLab SAST, Secret Detection, and Dependency Scanning if the tier includes them. If Dependency Scanning is unavailable (Ultimate feature), `cargo audit` + `bun audit` cover the gap.
 - [ ] Add a weekly scheduled pipeline for security scans on `main`.
 - [ ] Enable Renovate (or GitLab dependency updates) with grouped minor/patch MRs; auto-merge patch updates after a green pipeline.
 
@@ -326,7 +326,7 @@ Rules:
 
 ### Phase 2 — Security gates (0.5 day)
 
-- Add `cargo-audit`, `npm-audit`, `trivy-fs`, `hadolint`, and GitLab templates.
+- Add `cargo-audit`, `bun-audit`, `trivy-fs`, `hadolint`, and GitLab templates.
 - Triage the first scan; add expiring ignores only with a linked issue.
 
 **Exit:** a known vulnerable dependency or committed secret fails the pipeline.
@@ -382,7 +382,7 @@ Rules:
 | Strict gates start red (fmt/clippy/tests) | Phase 0 cleanup before enabling blocking jobs |
 | Rust `target/` cache too large or slow | Registry cache for Docker; `sccache` if needed; keep `CARGO_INCREMENTAL=0` |
 | Privileged DinD runner is a security risk | Dedicated runner, ephemeral VMs; or rootless Buildah |
-| GitLab tier lacks Dependency Scanning | `cargo audit` + `npm audit` as the blocking baseline |
+| GitLab tier lacks Dependency Scanning | `cargo audit` + `bun audit` as the blocking baseline |
 | CVE noise blocks unrelated MRs | Fail on CRITICAL, report HIGH; expiring ignores with issues |
 | Single VPS is a single point of failure | Backups, restart policies, uptime monitoring; managed Postgres later |
 | Compose recreate causes brief downtime | Accept for now; add replicas + nginx upstream later |
@@ -446,12 +446,14 @@ variables:
       files: [backend/Cargo.lock]
     paths: [.cargo/registry, .cargo/git, backend/target]
 
-.node:
-  image: node:22-alpine
+.bun:
+  image: oven/bun:1.5.0-slim
+  variables:
+    BUN_INSTALL_CACHE_DIR: $CI_PROJECT_DIR/.bun/install/cache
   cache:
     key:
-      files: [frontend/package-lock.json]
-    paths: [frontend/node_modules, frontend/.svelte-kit]
+      files: [frontend/bun.lock]
+    paths: [.bun/install/cache, frontend/.svelte-kit]
 
 fmt:
   extends: .rust
@@ -464,9 +466,9 @@ clippy:
   script: [cd backend, cargo clippy --workspace --all-targets --all-features -- -D warnings]
 
 frontend-check:
-  extends: .node
+  extends: .bun
   stage: validate
-  script: [cd frontend, npm ci --prefer-offline --no-audit, npm run check]
+  script: [cd frontend, bun install --frozen-lockfile, bun run check]
 
 hadolint:
   stage: validate
@@ -497,9 +499,9 @@ backend-test:
   script: [cd backend, cargo test --workspace --all-targets]
 
 frontend-test:
-  extends: .node
+  extends: .bun
   stage: test
-  script: [cd frontend, npm ci --prefer-offline --no-audit, npx vitest run --coverage]
+  script: [cd frontend, bun install --frozen-lockfile, bunx vitest run --coverage]
   artifacts:
     when: always
     reports:
@@ -514,10 +516,10 @@ cargo-audit:
     - cargo install cargo-audit --locked
     - cd backend && cargo audit
 
-npm-audit:
-  extends: .node
+bun-audit:
+  extends: .bun
   stage: security
-  script: [cd frontend, npm ci --prefer-offline --no-audit, npm audit --omit=dev --audit-level=high]
+  script: [cd frontend, bun audit --production --audit-level=high]
 
 build:backend:
   stage: build

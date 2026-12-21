@@ -125,7 +125,7 @@ Share the common `DOCKER_*` variables via a YAML anchor/global block or confirm 
 
 **Where:** build stage (no job); planned in `docs/ci-cd-plan.md` (`trivy-image`, CycloneDX SBOM).
 
-**Problem:** Only `cargo audit` and `npm audit` run before build; the resulting images are never scanned or recorded with an SBOM. Since the current flow pushes during `buildx build`, any post-push scan can only fail the pipeline, not prevent the image from being stored in the registry.
+**Problem:** Only `cargo audit` and `bun audit` run before build; the resulting images are never scanned or recorded with an SBOM. Since the current flow pushes during `buildx build`, any post-push scan can only fail the pipeline, not prevent the image from being stored in the registry.
 
 **Fix:** Decide whether to scan after push (gate `e2e`/deploy on the scan job) or restructure to load/scan before pushing. Add a Trivy image scan job and SBOM artifact matching the plan's retention rule.
 

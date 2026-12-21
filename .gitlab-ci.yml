@@ -38,18 +38,19 @@ default:
       - .cargo/registry/cache
       - backend/target
 
-.node:
-  image: node:26-trixie-slim
+.bun:
+  image: oven/bun:1.5.0-slim
   variables:
-    npm_config_cache: $CI_PROJECT_DIR/.npm
+    BUN_INSTALL_CACHE_DIR: $CI_PROJECT_DIR/.bun/install/cache
   cache:
     key:
       files:
-        - frontend/package-lock.json
+        - frontend/bun.lock
     paths:
-      # frontend/node_modules is deliberately not cached: npm ci deletes and
-      # reinstalls it, so only the npm HTTP cache saves any time.
-      - .npm
+      # frontend/node_modules is deliberately not cached: bun install
+      # --frozen-lockfile installs it from the lockfile, so only the Bun
+      # package cache saves time.
+      - .bun/install/cache
       - frontend/.svelte-kit
 
 # ---------------------------------------------------------------------------
@@ -68,11 +69,11 @@ validate:backend:
 
 validate:frontend:
   stage: validate
-  extends: .node
+  extends: .bun
   script:
     - cd frontend
-    - npm ci --prefer-offline --no-audit
-    - npm run check
+    - bun install --frozen-lockfile
+    - bun run check
 
 validate:shell:
   stage: validate
@@ -138,11 +139,11 @@ test:backend:
 
 test:frontend:
   stage: test
-  extends: .node
+  extends: .bun
   script:
     - cd frontend
-    - npm ci --no-audit --prefer-offline
-    - npm test
+    - bun install --frozen-lockfile
+    - bun run test
 
 # ---------------------------------------------------------------------------
 # Stage: security
@@ -161,14 +162,14 @@ security:cargo:
     - cd backend
     - cargo audit
 
-security:npm:
+security:bun:
   stage: security
-  extends: .node
+  extends: .bun
   needs:
     - validate:frontend
   script:
     - cd frontend
-    - npm audit --omit=dev --audit-level=high
+    - bun audit --production --audit-level=high
 
 # ---------------------------------------------------------------------------
 # Stage: build
@@ -275,6 +276,14 @@ e2e:browser:
   script:
     - |
       docker run --rm \
+        --user "$(id -u):$(id -g)" \
+        -e HOME=/tmp \
+        -v "$CI_PROJECT_DIR/frontend:/work" \
+        -w /work \
+        oven/bun:1.5.0-slim \
+        bun install --frozen-lockfile
+    - |
+      docker run --rm \
         --network "${COMPOSE_PROJECT_NAME}_default" \
         --ipc=host \
         --user "$(id -u):$(id -g)" \
@@ -284,7 +293,7 @@ e2e:browser:
         -v "$CI_PROJECT_DIR/frontend:/work" \
         -w /work \
         mcr.microsoft.com/playwright:v1.65.2-noble \
-        sh -c "npm ci --prefer-offline --no-audit && npx playwright test"
+        sh -c "./node_modules/.bin/playwright test"
   artifacts:
     when: always
     paths:

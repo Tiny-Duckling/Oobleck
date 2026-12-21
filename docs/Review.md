@@ -5,7 +5,7 @@
 Reviewed the full source tree (Rust/Axum backend, SvelteKit frontend, migrations, Docker setup) and ran the available checks:
 
 - `cargo clippy --all-targets` → compiles, **11 style warnings** (no errors)
-- `npm run check` → **0 errors, 0 warnings**
+- `bun run check` → **0 errors, 0 warnings**
 - No test files or CI configuration exist.
 
 Overall this is a clean, well-structured small full-stack app. The main risks are secrets handling, abuse/rate limiting, unbounded generated-quiz growth, a couple of real correctness bugs, and the absence of tests.
@@ -66,7 +66,7 @@ Overall this is a clean, well-structured small full-stack app. The main risks ar
 
 ### Ops / quality
 
-- **No tests and no CI.** Add unit tests for grading/validation and integration tests for auth/quiz flow; run `cargo test` + `npm run check` in CI.
+- **No tests and no CI.** Add unit tests for grading/validation and integration tests for auth/quiz flow; run `cargo test` + `bun run check` in CI.
 - **Docker hardening:** backend runs as root (`backend/Dockerfile`), no backend healthcheck, frontend `depends_on` backend without a health condition, and changing `POSTGRES_PASSWORD` in prod won't apply to an existing `pgdata` volume. Add a non-root user, `/health`, healthchecks, and document volume reset.
 
 ---

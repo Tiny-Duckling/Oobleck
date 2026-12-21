@@ -56,7 +56,7 @@ ul.task-list li input[type="checkbox"] {
 <h2 class="anchored" data-anchor-id="current-effective-execution-order">Current effective execution order</h2>
 <pre class="text"><code>validate (fmt, clippy, frontend-check, hadolint, compose-config)
    ├── test     (backend-test, frontend-test)      ─┐
-   └── security (cargo-audit, npm-audit)           ─┴──► build (backend, frontend)
+   └── security (cargo-audit, bun-audit)           ─┴──► build (backend, frontend)
                                                               │
                                                               ▼
                                                        e2e (hurl, playwright)
@@ -93,8 +93,8 @@ ul.task-list li input[type="checkbox"] {
 <section id="security-needs-lists-are-duplicated-and-brittle" class="level3">
 <h3 class="anchored" data-anchor-id="security-needs-lists-are-duplicated-and-brittle">3. Security <code>needs</code> lists are duplicated and brittle</h3>
 <ul>
-<li>Both <code>cargo-audit</code> and <code>npm-audit</code> list all five validate jobs (<code>fmt</code>, <code>clippy</code>, <code>frontend-check</code>, <code>hadolint</code>, <code>compose-config</code>).</li>
-<li><strong>Impact:</strong> Adding or renaming a validate job easily leaves security running before the new check unless both lists are updated. Cross-dependencies (e.g.&nbsp;<code>cargo-audit</code> on <code>frontend-check</code>/<code>compose-config</code>, <code>npm-audit</code> on <code>fmt</code>/<code>clippy</code>/<code>hadolint</code>) are also implicit.</li>
+<li>Both <code>cargo-audit</code> and <code>bun-audit</code> list all five validate jobs (<code>fmt</code>, <code>clippy</code>, <code>frontend-check</code>, <code>hadolint</code>, <code>compose-config</code>).</li>
+<li><strong>Impact:</strong> Adding or renaming a validate job easily leaves security running before the new check unless both lists are updated. Cross-dependencies (e.g.&nbsp;<code>cargo-audit</code> on <code>frontend-check</code>/<code>compose-config</code>, <code>bun-audit</code> on <code>fmt</code>/<code>clippy</code>/<code>hadolint</code>) are also implicit.</li>
 <li><strong>Fix:</strong> Centralize the shared list with a YAML anchor (e.g.&nbsp;<code>.validate-needs</code>) referenced by both jobs, or use a single hidden template, and document the intent (“all of validate must pass before security starts”).</li>
 </ul>
 </section>

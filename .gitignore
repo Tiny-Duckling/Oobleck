@@ -1,22 +1,13 @@
-# IDE / editor
-.idea/
-.vscode/
-.roo/
+/.cargo/
+/.bun/
 
-# Rust
-backend/target/
-
-# Node (frontend/.gitignore covers the rest)
-node_modules/
-
-# E2E reports
 tests/hurl/report/
 
-# OS
 .DS_Store
 Thumbs.db
 
-# Secrets / environment files (templates are allowed)
+.vscode/
+
 .env
 .env.*
 !.env.example

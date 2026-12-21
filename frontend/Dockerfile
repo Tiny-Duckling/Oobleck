@@ -1,12 +1,12 @@
 # ---- build stage ----
-FROM node:26-trixie-slim AS build
+FROM oven/bun:1.5.0-slim AS build
 WORKDIR /app
 
-COPY package.json package-lock.json ./
-RUN npm ci
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile
 
 COPY . .
-RUN npm run build
+RUN bun run build
 
 # ---- runtime stage ----
 FROM nginx:alpine

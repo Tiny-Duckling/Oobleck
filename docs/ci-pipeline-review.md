@@ -13,7 +13,7 @@ validate (validate-backend, validate-frontend,
           validate-dockerfiles, validate-compose, validate-shell)
    ├── test     (test-backend, test-frontend)      ─┐
    └── security (cargo-audit ← validate-backend,   ─┴──► build (release-* only)
-                 npm-audit    ← validate-frontend)           │
+                 bun-audit    ← validate-frontend)           │
                                                             ▼
                                                      e2e (hurl, playwright)
                                                             │
@@ -45,7 +45,7 @@ Tag-based releases are no longer used. Removed:
 - Validation jobs are grouped into `validate-backend` (fmt + clippy), `validate-frontend`, and the Docker/shell validation jobs (`validate-dockerfiles`, `validate-compose`, `validate-shell`).
 - Security jobs now depend only on what they audit:
   - `cargo-audit` → `validate-backend`
-  - `npm-audit` → `validate-frontend`
+  - `bun-audit` → `validate-frontend`
 - The artificial cross-dependencies (e.g. `cargo-audit` waiting on `validate-frontend`) are gone, and each security job has a single clear dependency instead of a duplicated five-job list.
 
 ### 4. No post-deploy smoke jobs
