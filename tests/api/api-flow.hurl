@@ -1,5 +1,5 @@
 # Full API flow against a writable/seeded stack (CI e2e or local compose).
-# Usage: tests/hurl/run.sh [base-url] [all]
+# Usage: tests/api/run.sh [base-url] [all]
 # Variables host, username, username2 and password are supplied by run.sh/CI.
 
 # Register a brand new user.

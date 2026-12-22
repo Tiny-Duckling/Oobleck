@@ -5,11 +5,6 @@
 *.tsbuildinfo
 
 /coverage
-/playwright-report
-/blob-report/
-/test-results
-/.playwright/
-/.playwright-cli/
 
 /.vite/
 vite.config.*.timestamp-*

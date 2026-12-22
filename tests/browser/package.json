@@ -1,0 +1,13 @@
+{
+	"name": "browser-tests",
+	"private": true,
+	"version": "0.0.1",
+	"type": "module",
+	"packageManager": "bun@1.5.0",
+	"scripts": {
+		"test:browser": "playwright test"
+	},
+	"devDependencies": {
+		"@playwright/test": "1.65.2"
+	}
+}

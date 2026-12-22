@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run the Hurl suites against a running Oobleck stack.
-# Usage: tests/hurl/run.sh [base-url] [smoke|all]
+# Usage: tests/api/run.sh [base-url] [smoke|all]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

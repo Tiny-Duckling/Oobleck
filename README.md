@@ -140,13 +140,13 @@ different origin instead.
   CI runs this against the `postgres` service container.
 - **Frontend unit:** `cd frontend && bun run test`
 - **API end-to-end (Hurl):** with the stack running (`docker compose up -d --build`),
-  run `tests/hurl/run.sh http://localhost:8080 all`. The `all` suite covers health,
-  auth, quiz taking, attempts and access control. Use `tests/hurl/run.sh <url> smoke`
+  run `tests/api/run.sh http://localhost:8080 all`. The `all` suite covers health,
+  auth, quiz taking, attempts and access control. Use `tests/api/run.sh <url> smoke`
   for the read-only checks that are safe against staging/production.
-- **UI end-to-end (Playwright):** with the stack running, install the browser once with
-  `cd frontend && bunx playwright install chromium`, then run
-  `PLAYWRIGHT_BASE_URL=http://localhost:8080 bun run test:e2e`. Reports are written to
-  `frontend/playwright-report/` when `CI=true`.
+- **Browser end-to-end (Playwright):** with the stack running, install the browser once with
+  `cd tests/browser && bun install && bunx playwright install chromium`, then run
+  `PLAYWRIGHT_BASE_URL=http://localhost:8080 bun run test:browser`. Reports are written to
+  `tests/browser/playwright-report/` when `CI=true`. See `tests/README.md` for the suite layout.
 
 CI runs both suites in the `e2e` stage against the freshly built `:$CI_COMMIT_SHA`
 images.

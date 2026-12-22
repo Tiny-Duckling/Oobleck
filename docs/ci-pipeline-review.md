@@ -15,7 +15,7 @@ validate (validate-backend, validate-frontend,
    └── security (cargo-audit ← validate-backend,   ─┴──► build (release-* only)
                  bun-audit    ← validate-frontend)           │
                                                             ▼
-                                                     e2e (hurl, playwright)
+                                                     e2e (api, browser)
                                                             │
                                                             ▼
                                                  deploy (preprod on release-*,
@@ -52,7 +52,7 @@ Tag-based releases are no longer used. Removed:
 
 - `deploy:preproduction` and `deploy:production` only run `curl /api/health` inside the deploy job.
 - **Impact:** The new Hurl `smoke` suite is not wired into the deploy flow; staging/production verification beyond a single health endpoint is manual.
-- **Fix:** Add `smoke:preproduction` / `smoke:production` jobs in the `deploy` stage with `needs: [deploy:preproduction]` / `needs: [deploy:production]`, running `tests/hurl/smoke.hurl` against the environment URL and publishing JUnit results. (Current workaround: `tests/hurl/run.sh <url> smoke`.)
+- **Fix:** Add `smoke:preproduction` / `smoke:production` jobs in the `deploy` stage with `needs: [deploy:preproduction]` / `needs: [deploy:production]`, running `tests/api/smoke.hurl` against the environment URL and publishing JUnit results. (Current workaround: `tests/api/run.sh <url> smoke`.)
 
 ### 5. ~~Production deploys a newly built default-branch SHA, not the pre-production SHA~~ — Resolved
 

@@ -1,8 +1,6 @@
 /.cargo/
 /.bun/
 
-tests/hurl/report/
-
 .DS_Store
 Thumbs.db
 

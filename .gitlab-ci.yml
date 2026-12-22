@@ -79,7 +79,7 @@ validate:shell:
   stage: validate
   image: koalaman/shellcheck-alpine:v0.12.0
   script:
-    - shellcheck deploy/deploy.sh deploy/rollback.sh tests/hurl/run.sh
+    - shellcheck deploy/deploy.sh deploy/rollback.sh tests/api/run.sh
     - shellcheck -s sh backend/docker-entrypoint.sh ci/build-image.sh ci/e2e.sh
 
 validate:dockerfiles:
@@ -252,12 +252,12 @@ verify-images:
 e2e:api:
   extends: .e2e
   script:
-    - mkdir -p tests/hurl/report && chmod 777 tests/hurl/report
+    - mkdir -p tests/api/report && chmod 777 tests/api/report
     - |
       docker run --rm \
         --network "${COMPOSE_PROJECT_NAME}_default" \
-        -v "$CI_PROJECT_DIR/tests/hurl:/tests:ro" \
-        -v "$CI_PROJECT_DIR/tests/hurl/report:/report" \
+        -v "$CI_PROJECT_DIR/tests/api:/tests:ro" \
+        -v "$CI_PROJECT_DIR/tests/api/report:/report" \
         ghcr.io/orange-opensource/hurl:8.1.0 \
         --test --jobs 1 \
         --variable host=http://frontend \
@@ -269,7 +269,7 @@ e2e:api:
   artifacts:
     when: always
     reports:
-      junit: tests/hurl/report/junit.xml
+      junit: tests/api/report/junit.xml
 
 e2e:browser:
   extends: .e2e
@@ -278,7 +278,7 @@ e2e:browser:
       docker run --rm \
         --user "$(id -u):$(id -g)" \
         -e HOME=/tmp \
-        -v "$CI_PROJECT_DIR/frontend:/work" \
+        -v "$CI_PROJECT_DIR/tests/browser:/work" \
         -w /work \
         oven/bun:1.5.0-slim \
         bun install --frozen-lockfile
@@ -290,16 +290,16 @@ e2e:browser:
         -e HOME=/tmp \
         -e CI=true \
         -e PLAYWRIGHT_BASE_URL=http://frontend \
-        -v "$CI_PROJECT_DIR/frontend:/work" \
+        -v "$CI_PROJECT_DIR/tests/browser:/work" \
         -w /work \
         mcr.microsoft.com/playwright:v1.65.2-noble \
         sh -c "./node_modules/.bin/playwright test"
   artifacts:
     when: always
     paths:
-      - frontend/playwright-report/
+      - tests/browser/playwright-report/
     reports:
-      junit: frontend/playwright-report/junit.xml
+      junit: tests/browser/playwright-report/junit.xml
 
 # ---------------------------------------------------------------------------
 # Stage: deploy

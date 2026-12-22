@@ -132,9 +132,11 @@ deploy job -> ssh VPS:
 | `backend/.env` | No (gitignored) | `DATABASE_URL`, `JWT_SECRET`, `PORT` | Local non-Docker backend; mode `0664` |
 | `.env.example` | Yes | Root template for Compose/deploy | `POSTGRES_PASSWORD=CHANGE_ME_openssl_rand_base64_48`, `JWT_SECRET=CHANGE_ME` |
 | `backend/.env.example` | Yes | Local backend template | `DATABASE_URL` with `CHANGE_ME`, `JWT_SECRET=CHANGE_ME` |
-| `.gitignore` (root) | Yes | Global ignores: OS, IDE, `.env` fallback, `.cargo/`, `.bun/`, `tests/hurl/report/` | Split from per-project ignore files |
+| `.gitignore` (root) | Yes | Global ignores: OS, IDE, `.env` fallback, `.cargo/`, `.bun/` | Split from per-project ignore files |
 | `backend/.gitignore` | Yes | Rust `/target/` and `/.cargo/`, backend `.env*` (template exempt), coverage output (`/coverage/`, `/lcov.info`, `/coverage.xml`) | Per-project ignore file |
-| `frontend/.gitignore` | Yes | `node_modules`, SvelteKit build (`.svelte-kit`/`build`), Playwright report/test-results, Vite temp files, coverage, `.env*` (template exempt) | Per-project ignore file |
+| `frontend/.gitignore` | Yes | `node_modules`, SvelteKit build (`.svelte-kit`/`build`), Vite temp files, coverage, `.env*` (template exempt) | Per-project ignore file |
+| `tests/api/.gitignore` | Yes | Hurl report output | Per-suite ignore file |
+| `tests/browser/.gitignore` | Yes | Playwright dependencies, report and test-results | Per-suite ignore file |
 | `backend/.idea/*` | No (gitignored `.idea/`) | IDE data source metadata | No plaintext password observed (`secret-storage=master_key`), but local config only |
 | `frontend/.dockerignore` | Yes | Excludes `node_modules/`, `.svelte-kit/`, `build/`, `.vscode/`, `.env` | **Does not exclude `.env.*`**; Dockerfile does `COPY . .` |
 | `backend/.dockerignore` | Yes | Excludes `target/`, `.idea/`, `.env`, `.env.local` | **Does not exclude `.env.*`**; Dockerfile currently uses selective `COPY` |
