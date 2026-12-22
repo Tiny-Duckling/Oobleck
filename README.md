@@ -74,17 +74,18 @@ cp .env.example .env   # gitignored; never commit this file
 # Edit backend/.env and set real values:
 #   DATABASE_URL=postgres://quizadmin:<your-password>@localhost:5432/quizdevdb02
 #   JWT_SECRET=<output of: openssl rand -base64 48>   (>= 32 chars, required)
-#   PORT=4000   (optional; defaults to 4000)
+#   PORT=3000   (optional; defaults to 3000)
 #   CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173   (optional)
 
 cargo run --bin seed      # run migrations + load 3 sample quizzes
 cargo run --bin seed_gre  # optional: load 37 GregMat GRE vocabulary quizzes
-cargo run                 # start API on http://localhost:4000
+cargo run                 # start API on http://localhost:3000
 ```
 
 The backend validates `JWT_SECRET` at startup: it must be at least 32
 characters, or the process refuses to start. The `CHANGE_ME` placeholder in
-the `.env.example` templates is deliberately shorter than that, so copying a
+`backend/.env.example` is deliberately shorter than that, and the root
+`.env.example` leaves `JWT_SECRET` blank so Compose fails fast, so copying a
 template without editing it fails validation.
 
 Migrations also run automatically on server startup.
@@ -94,11 +95,11 @@ Migrations also run automatically on server startup.
 ```bash
 cd frontend
 bun install
-bun run dev            # http://localhost:5173 (proxies /api to localhost:4000)
+bun run dev            # http://localhost:5173 (proxies /api to localhost:3000)
 ```
 
 The frontend calls the API with a relative base (`/api`); during `bun run dev`
-the Vite dev server proxies it to `http://localhost:4000`. Override with
+the Vite dev server proxies it to `http://localhost:3000`. Override with
 `VITE_API_BASE` (e.g. in `frontend/.env`) to target a different origin.
 
 ## Docker
@@ -107,7 +108,7 @@ The whole stack (PostgreSQL + API + frontend) can run with Docker Compose:
 
 ```bash
 cp .env.example .env     # root .env, gitignored; fill in POSTGRES_PASSWORD + JWT_SECRET
-docker compose up --build      # frontend + API via http://localhost:8080
+docker compose up --build      # frontend + API via http://localhost:4000
 ```
 
 Compose reads secrets from the root `.env` (auto-loaded) — none are hardcoded
@@ -120,17 +121,18 @@ Compose fails fast with an error.
 
 - `backend/Dockerfile` — multi-stage Rust build; the entrypoint seeds the
   database (idempotent) and starts the API.
-- `frontend/Dockerfile` — builds the SvelteKit app as a static SPA and serves
-  it with nginx, which also proxies `/api` to the backend (single origin, no
-  CORS involved).
+- `frontend/Dockerfile` — builds the SvelteKit app with `@sveltejs/adapter-bun`
+  and runs a Bun server that serves the SPA and proxies `/api` to the backend
+  (single origin, no CORS involved).
 - `db` — PostgreSQL 18 with a named volume (`pgdata`) mounted at
   `/var/lib/postgresql` (the 18+ image stores data in `18/docker` inside it),
   health-checked before the backend starts.
 
 The frontend calls the API with a **relative** base (`/api`) by default: during
-`bun run dev` the Vite dev server proxies `/api` to `http://localhost:4000`,
-and in Docker nginx handles the proxying. Set `VITE_API_BASE` to target a
-different origin instead.
+`bun run dev` the Vite dev server proxies `/api` to `http://localhost:3000`,
+and in Docker the frontend Bun server (`frontend/src/hooks.server.ts`) proxies
+`/api` to `BACKEND_URL`. Set `VITE_API_BASE` to target a different origin
+instead.
 
 ## Testing
 
@@ -140,12 +142,12 @@ different origin instead.
   CI runs this against the `postgres` service container.
 - **Frontend unit:** `cd frontend && bun run test`
 - **API end-to-end (Hurl):** with the stack running (`docker compose up -d --build`),
-  run `tests/api/run.sh http://localhost:8080 all`. The `all` suite covers health,
+  run `tests/api/run.sh http://localhost:4000 all`. The `all` suite covers health,
   auth, quiz taking, attempts and access control. Use `tests/api/run.sh <url> smoke`
   for the read-only checks that are safe against staging/production.
 - **Browser end-to-end (Playwright):** with the stack running, install the browser once with
   `cd tests/browser && bun install && bunx playwright install chromium`, then run
-  `PLAYWRIGHT_BASE_URL=http://localhost:8080 bun run test:browser`. Reports are written to
+  `PLAYWRIGHT_BASE_URL=http://localhost:4000 bun run test:browser`. Reports are written to
   `tests/browser/playwright-report/` when `CI=true`. See `tests/README.md` for the suite layout.
 
 CI runs both suites in the `e2e` stage against the freshly built `:$CI_COMMIT_SHA`
@@ -168,14 +170,15 @@ tracked files.
   secrets fail fast at startup instead of surfacing later.
 - `JWT_SECRET` must be ≥ 32 chars; generate with `openssl rand -base64 48`.
 - The frontend has no secrets: `VITE_API_BASE` is a non-secret build-time
-  override, and the API base defaults to a relative `/api`.
+  override, the API base defaults to a relative `/api`, and `BACKEND_URL` is a
+  non-secret runtime origin used by the frontend proxy.
 - Docker images never contain `.env` files (excluded via `.dockerignore`; the
   backend gets its config at runtime from Compose `environment`).
 
 ## Dev Notes
 
 - Backend CORS allows `localhost:5173` / `127.0.0.1:5173` (SvelteKit dev server);
-  in Docker the frontend is same-origin via the nginx proxy, so CORS is bypassed.
+  in Docker the frontend is same-origin via the frontend proxy, so CORS is bypassed.
   `CORS_ORIGINS` entries are validated at startup (must be `scheme://host[:port]`)
   and normalized to the exact form browsers send — a typo fails startup instead
   of silently never matching. Preflight responses are cached for 24h.

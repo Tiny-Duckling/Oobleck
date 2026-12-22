@@ -16,7 +16,7 @@ services:
       start_period: 10s
 
   backend:
-    image: ${BACKEND_IMAGE:-oobleck-backend:local}
+    image: ${BACKEND_IMAGE:?set BACKEND_IMAGE in .env}
     build: ./backend
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
@@ -27,17 +27,24 @@ services:
         condition: service_healthy
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:4000/api/health || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://localhost:3000/api/health || exit 1"]
       interval: 5s
       timeout: 3s
       retries: 10
       start_period: 10s
 
   frontend:
-    image: ${FRONTEND_IMAGE:-oobleck-frontend:local}
+    image: ${FRONTEND_IMAGE:?set FRONTEND_IMAGE in .env}
     build: ./frontend
+    environment:
+      BACKEND_URL: ${BACKEND_URL:?set BACKEND_URL in .env}
+      HOST: 0.0.0.0
+      PORT: 4000
     ports:
-      - "${FRONTEND_BIND:-0.0.0.0}:${FRONTEND_PORT:-8080}:80"
+      - target: 4000
+        published: "${FRONTEND_PORT:?set FRONTEND_PORT in .env}"
+        host_ip: "${FRONTEND_HOST:?set FRONTEND_HOST in .env}"
+        protocol: tcp
     depends_on:
       backend:
         condition: service_healthy

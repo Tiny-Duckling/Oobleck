@@ -66,13 +66,13 @@ fn port_defaults_only_when_unset() {
 
 #[test]
 fn accepts_valid_ports() {
-    assert_eq!(parse_port(Some("8080")).unwrap(), 8080);
+    assert_eq!(parse_port(Some("3000")).unwrap(), 3000);
     assert_eq!(parse_port(Some("65535")).unwrap(), 65535);
 }
 
 #[test]
 fn rejects_invalid_ports_instead_of_falling_back() {
-    for raw in ["", "abc", "0", "-1", "65536", "4000 ", "40OO"] {
+    for raw in ["", "abc", "0", "-1", "65536", "3000 ", "30OO"] {
         assert!(parse_port(Some(raw)).is_err(), "{raw:?} should be rejected");
     }
 }

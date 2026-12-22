@@ -1,6 +1,6 @@
-// Relative by default: in dev, vite proxies /api to localhost:4000; in
-// production, nginx serves the app and proxies /api to the backend container.
-// Override with VITE_API_BASE (e.g. http://localhost:4000) to target a
+// Relative by default: in dev, vite proxies /api to localhost:3000; in
+// production, the Bun server serves the app and proxies /api to BACKEND_URL.
+// Override with VITE_API_BASE (e.g. http://localhost:3000) to target a
 // different origin.
 export const API_BASE = import.meta.env.VITE_API_BASE ?? '';
 

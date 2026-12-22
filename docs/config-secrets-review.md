@@ -19,7 +19,7 @@ Related documents: [`Review.md`](./Review.md), [`Review-2026-11-21.md`](./Review
 | `git log --all -p` secret-pattern scan | No live tokens or private keys found; only the example placeholder `github_pat_...` in `.env.example` and docs. |
 | `docker compose config` with a `/`-containing password | Rendered `DATABASE_URL: postgres://u:a/b@db:5432/d` — no URL-encoding is applied. |
 | URL authority parsing check with `/` in password | The `/` ends the authority; host/path parse incorrectly, so the connection URL is malformed. |
-| Static inspection | All config/secret touchpoints read: `.env*`, `docker-compose.yml`, both Dockerfiles and `.dockerignore`s, `deploy/*.sh`, `ci/*.sh`, `.gitlab-ci.yml`, `backend/src/{config,main,auth}.rs`, `backend/src/routes/auth.rs`, `backend/src/bin/seed*.rs`, `frontend/src/lib/{api.ts,auth.svelte.ts}`, `frontend/nginx.conf`, `frontend/vite.config.ts`, tests, README, and existing reviews. |
+| Static inspection | All config/secret touchpoints read: `.env*`, `docker-compose.yml`, both Dockerfiles and `.dockerignore`s, `deploy/*.sh`, `ci/*.sh`, `.gitlab-ci.yml`, `backend/src/{config,main,auth}.rs`, `backend/src/routes/auth.rs`, `backend/src/bin/seed*.rs`, `frontend/src/lib/{api.ts,auth.svelte.ts}`, `frontend/src/{hooks.server.ts,env.ts}`, `frontend/vite.config.ts`, tests, README, and existing reviews. |
 
 No application or container runtime tests were run for this review (static review plus the checks above).
 
@@ -36,7 +36,7 @@ backend/.env (gitignored, mode 0664 on reviewed machine)
 std::env -> Config::from_env()  (backend/src/config.rs:95-126)
    ├─ DATABASE_URL   required
    ├─ JWT_SECRET     required, byte length >= 32
-   ├─ PORT           optional, default 4000
+   ├─ PORT           optional, default 3000
    └─ CORS_ORIGINS   optional, default localhost:5173 + 127.0.0.1:5173
    ▼
 AppState { db: PgPool, jwt_secret: String }
@@ -58,14 +58,15 @@ repo root .env (gitignored, auto-loaded by Compose)
    │     DATABASE_URL is composed in YAML:
    │     postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
    ├─ RUST_LOG ──► backend env (optional, info default)
-   ├─ FRONTEND_BIND / FRONTEND_PORT ──► frontend published port (defaults 0.0.0.0:8080)
+   ├─ BACKEND_URL ──► frontend env (required; frontend listens on HOST=0.0.0.0:4000)
+   ├─ FRONTEND_HOST / FRONTEND_PORT ──► frontend published address (required)
    └─ REGISTRY_IMAGE / GHCR_USER / GHCR_TOKEN / optional deploy vars
          consumed by deploy/deploy.sh (not by the containers)
 
 Images:
   backend/Dockerfile  selective COPY only (src, migrations, data, Cargo.*) — no .env
-  frontend/Dockerfile COPY . . then bun run build — relies on frontend/.dockerignore
-  frontend nginx proxies /api -> http://backend:4000 (same origin, no CORS)
+  frontend/Dockerfile COPY . . then bun run --bun build — relies on frontend/.dockerignore
+  frontend Bun server proxies /api -> BACKEND_URL (http://backend:3000 locally; same origin, no CORS)
 ```
 
 The backend container does not read a `.env` file at runtime; Compose injects
@@ -105,16 +106,17 @@ deploy job -> ssh VPS:
 | `POSTGRES_USER` | Compose `db`, `deploy.sh` (`pg_dump`) | Required (Compose `${...:?}`) | No | Root `.env` |
 | `POSTGRES_PASSWORD` | Compose `db`, embedded in `DATABASE_URL` | Required (Compose `${...:?}`) | **Yes** | Root `.env`; current placeholder is not rejected by validation |
 | `POSTGRES_DB` | Compose `db`, `deploy.sh` (`pg_dump`) | Required (Compose `${...:?}`) | No | Root `.env` |
-| `PORT` | backend | Optional, default `4000` | No | Validated non-zero `u16` (`config.rs:37-46`); **not** passed by Compose; hardcoded `4000` in Compose healthcheck, nginx, Vite proxy |
+| `PORT` | backend | Optional, default `3000` | No | Validated non-zero `u16` (`config.rs:37-46`); **not** passed by Compose; hardcoded `3000` in Compose healthcheck and Vite proxy; Docker frontend reaches it via `BACKEND_URL` |
 | `CORS_ORIGINS` | backend | Optional, defaults to `http://localhost:5173,http://127.0.0.1:5173` | No | Validated/normalized in `config.rs:53-78`; **not** passed by Compose |
 | `RUST_LOG` | backend tracing | Optional | No | Compose default `oobleck_backend=info,tower_http=info`; local default `debug` (`main.rs:20-25`) |
 | `VITE_API_BASE` | frontend build | Optional, default `''` (relative `/api`) | Public (never secret) | `frontend/src/lib/api.ts:5`; `VITE_*` values are embedded in the client bundle |
-| `BACKEND_IMAGE` / `FRONTEND_IMAGE` | Compose | Optional, default local image names | No | Set/exported by `deploy/deploy.sh:42-43` for registry deploys |
-| `FRONTEND_BIND` / `FRONTEND_PORT` | Compose port mapping | Optional, defaults `0.0.0.0` / `8080` | No | `docker-compose.yml:40`; production plan expects `127.0.0.1` behind TLS proxy |
+| `BACKEND_IMAGE` / `FRONTEND_IMAGE` | Compose | Required (Compose `${...:?}`) | No | Root `.env.example` sets local image names; `deploy/deploy.sh:42-43` exports registry tags for deploys |
+| `FRONTEND_HOST` / `FRONTEND_PORT` | Compose port mapping | Required (Compose `${...:?}`) | No | Root `.env.example` uses `127.0.0.1` / `4000`; production expects `127.0.0.1` behind TLS proxy |
+| `BACKEND_URL` | frontend Bun server (`frontend/src/hooks.server.ts`, validated in `frontend/src/env.ts`) | Required (Compose `${...:?}`) | No | Root `.env.example` uses `http://backend:3000` locally; split-server production points to the backend's private origin (strict origin, no path/query/trailing slash) |
 | `REGISTRY_IMAGE` | `deploy.sh` | Required on VPS | No | Root `.env`, e.g. `ghcr.io/...` |
 | `GHCR_USER` / `GHCR_TOKEN` | `deploy.sh` | Optional; both required only when packages are private | **Yes** (token) | Root `.env` on VPS; read:packages PAT; passed via stdin to `docker login` |
 | `IMAGE_TAG` | `deploy.sh`, `rollback.sh` | Required for deploy | No | Commit SHA or last-known-good tag; written to `.current_tag` / `.last_good_tag` |
-| `HEALTH_URL` | `deploy.sh` | Optional, defaults to `http://127.0.0.1:${FRONTEND_PORT:-8080}/api/health` | No | Root `.env` / deploy environment |
+| `HEALTH_URL` | `deploy.sh` | Optional, defaults to `http://127.0.0.1:${FRONTEND_PORT}/api/health` | No | Root `.env` / deploy environment |
 | `REGISTRY_HOST` / `REGISTRY_IMAGE_PREFIX` | CI build/e2e scripts | Required in CI | No | Defined globally in `.gitlab-ci.yml:15-16` |
 | `REGISTRY_USERNAME` / `REGISTRY_PASSWORD` | `ci/build-image.sh`, `verify-images` | Required in CI | **Yes** (password) | `.gitlab-ci.yml:212`, `ci/build-image.sh:9-10,59` |
 | `REGISTRY_USER` / `REGISTRY_PASSWORD` | `ci/e2e.sh` | Required in CI | **Yes** (password) | `ci/e2e.sh:7-8,40` — **inconsistent username variable name** |
@@ -128,9 +130,9 @@ deploy job -> ssh VPS:
 
 | Path | Tracked? | Contents | Notes |
 | --- | --- | --- | --- |
-| `.env` (repo root) | No (gitignored) | `POSTGRES_*`, `JWT_SECRET`, optional `REGISTRY_IMAGE`/`GHCR_*` | Local dev copy currently mode `0664`; same JWT secret and DB password as `backend/.env` on the reviewed machine |
+| `.env` (repo root) | No (gitignored) | `POSTGRES_*`, `JWT_SECRET`, `BACKEND_IMAGE`/`FRONTEND_IMAGE`, `FRONTEND_HOST`/`FRONTEND_PORT`, `BACKEND_URL`, optional `REGISTRY_IMAGE`/`GHCR_*` | Local dev copy currently mode `0664`; same JWT secret and DB password as `backend/.env` on the reviewed machine |
 | `backend/.env` | No (gitignored) | `DATABASE_URL`, `JWT_SECRET`, `PORT` | Local non-Docker backend; mode `0664` |
-| `.env.example` | Yes | Root template for Compose/deploy | `POSTGRES_PASSWORD=CHANGE_ME_openssl_rand_base64_48`, `JWT_SECRET=CHANGE_ME` |
+| `.env.example` | Yes | Root template for Compose/deploy | `POSTGRES_PASSWORD=CHANGE_ME_openssl_rand_base64_48`, blank `JWT_SECRET=` (Compose `${...:?}` fails fast) |
 | `backend/.env.example` | Yes | Local backend template | `DATABASE_URL` with `CHANGE_ME`, `JWT_SECRET=CHANGE_ME` |
 | `.gitignore` (root) | Yes | Global ignores: OS, IDE, `.env` fallback, `.cargo/`, `.bun/` | Split from per-project ignore files |
 | `backend/.gitignore` | Yes | Rust `/target/` and `/.cargo/`, backend `.env*` (template exempt), coverage output (`/coverage/`, `/lcov.info`, `/coverage.xml`) | Per-project ignore file |
@@ -150,7 +152,7 @@ deploy job -> ssh VPS:
 - **CORS normalization is strict and tested:** scheme/host/port only, no path/query/credentials, default ports dropped; 10 tests cover normalization and invalid input (`backend/tests/config.rs`).
 - **Required Compose secrets have no hardcoded fallback:** `POSTGRES_*` and `JWT_SECRET` use `${VAR:?}` (`docker-compose.yml:5-7,22-23`), so a missing value fails fast instead of using a known default. No `env_file:` is used, so only explicitly mapped variables reach containers.
 - **No secrets baked into images via Dockerfiles:** neither Dockerfile uses `ARG`/`ENV` for secrets, and the backend Dockerfile copies only source/data/migrations and the entrypoint — not `.env` files. (The frontend `.dockerignore` gap is finding M3.)
-- **Same-origin proxy in production:** nginx proxies `/api` to the backend inside the Compose network; the backend and database publish no host ports, so API and DB are not directly exposed in the default stack.
+- **Same-origin proxy in production:** the frontend Bun server (`frontend/src/hooks.server.ts`) proxies `/api` to the backend inside the Compose network; the backend and database publish no host ports, so API and DB are not directly exposed in the default stack.
 - **Registry credentials are piped via stdin, not printed:** `printf '%s' "$REGISTRY_PASSWORD" | docker login ... --password-stdin` and the same for `GHCR_TOKEN`; shell scripts use `set -eu` (no `set -x`), so tokens are not echoed in CI logs.
 - **Frontend has no secrets by design:** only public build-time `VITE_API_BASE` exists; README states the frontend has no secrets.
 - **Deploy/rollback bookkeeping is sane:** immutable commit-SHA tags, pre-deploy `pg_dump` backup, health polling, `.last_good_tag`/`.current_tag`, and a deploy lock prevent overlapping deploys.
@@ -219,9 +221,9 @@ URL parsing ends the authority at that `/`, yielding an invalid/wrong host/path.
 
 #### M2. Production defaults allow development CORS origins, and `CORS_ORIGINS` is not configurable through Compose
 
-**Locations:** `backend/src/config.rs:112-118`, `docker-compose.yml:21-24`, `frontend/nginx.conf:14-22`.
+**Locations:** `backend/src/config.rs:112-118`, `docker-compose.yml:21-24`, `frontend/src/hooks.server.ts`, `frontend/vite.config.ts`.
 
-**Problem:** `CORS_ORIGINS` defaults to `http://localhost:5173,http://127.0.0.1:5173` whenever it is unset. Compose never passes `CORS_ORIGINS` to the backend, so every Docker deployment (including production) uses those development origins. There is no way to configure CORS for the container stack without editing `docker-compose.yml`. In the Docker setup the frontend and API are same-origin through nginx, so no cross-origin allowance is needed in production at all — and local Vite dev also proxies `/api`, so the default origins are mostly legacy.
+**Problem:** `CORS_ORIGINS` defaults to `http://localhost:5173,http://127.0.0.1:5173` whenever it is unset. Compose never passes `CORS_ORIGINS` to the backend, so every Docker deployment (including production) uses those development origins. There is no way to configure CORS for the container stack without editing `docker-compose.yml`. In the Docker setup the frontend and API are same-origin through the frontend server proxy, so no cross-origin allowance is needed in production at all — and local Vite dev also proxies `/api`, so the default origins are mostly legacy.
 
 **Impact:** Production retains an allowlist for local development origins. Tokens live in `localStorage` and are sent as `Authorization: Bearer` headers, so CORS is not the primary auth boundary, but exposing a dev-only origin list in production is unnecessary least-privilege drift and makes the config misleading.
 
@@ -236,7 +238,7 @@ URL parsing ends the authority at that `/`, yielding an invalid/wrong host/path.
 
 **Problem:** `frontend/Dockerfile` copies the entire frontend context and runs Vite. Vite automatically loads `.env.production` and `.env.production.local` during a production build. The frontend `.dockerignore` excludes `.env` but **not** `.env.*` (despite git ignoring them), so a developer's local `.env.production` / `.env.local` / `.env.production.local` is sent into the build context and can affect the build (e.g. override `VITE_API_BASE`) or be copied into the build stage. The backend `.dockerignore` has the same pattern gap (`.env`, `.env.local` only); its Dockerfile's selective `COPY` currently prevents inclusion, but the ignore file should be defense-in-depth. The README states "Docker images never contain `.env` files (excluded via `.dockerignore`)" which overstates what the ignore patterns actually cover.
 
-**Impact:** Accidental build configuration leakage or wrong builds from local env files; contradicts the documented image hygiene guarantee. Any future non-VITE secret mistakenly placed in a `.env.*` file would enter the frontend build context (not the final nginx image unless Vite embeds it, but still a leak vector).
+**Impact:** Accidental build configuration leakage or wrong builds from local env files; contradicts the documented image hygiene guarantee. Any future non-VITE secret mistakenly placed in a `.env.*` file would enter the frontend build context (not the final frontend runtime image unless Vite embeds it, but still a leak vector).
 
 **Fix:** In both `.dockerignore` files replace individual `.env` lines with `.env*` and re-include the template if needed:
 
@@ -289,19 +291,19 @@ Then update README wording to match. Consider a CI check that fails if `.env*` (
 
 **Fix:** Pick one username variable name (e.g. `REGISTRY_USER`) and use it in all build/e2e/verify scripts; define registry coordinates once (shared YAML anchor or GitLab CI/CD variable) and derive host/prefix from it; align `docs/ci-cd-plan.md` and README with actual variable names. Reference the existing review item for the full fix list.
 
-#### M7. `PORT` configurability is misleading in the Docker setup; port 4000 is hardcoded in three places
+#### M7. `PORT` configurability is misleading in the Docker setup; port 3000 is hardcoded in three places
 
-**Locations:** `backend/.env.example:14-17`, `backend/src/config.rs:30-46`, `docker-compose.yml:21-24,30`, `frontend/nginx.conf:16`, `frontend/vite.config.ts:29`, `docker-compose.yml:49` (`deploy.sh` health uses `FRONTEND_PORT`).
+**Locations:** `backend/.env.example:14-17`, `backend/src/config.rs:30-46`, `docker-compose.yml:21-38`, `frontend/vite.config.ts:21`, `frontend/src/env.ts`, `deploy/deploy.sh` (health uses `FRONTEND_PORT`).
 
-**Problem:** The backend honors `PORT` (validated by `parse_port`), and `backend/.env.example` says to update nginx `proxy_pass` and the Compose healthcheck if it changes. However:
+**Problem:** The backend honors `PORT` (validated by `parse_port`). However:
 - `docker-compose.yml` does not pass `PORT` into the backend container, so setting `PORT` in the root `.env` has no effect on the Docker stack.
-- `docker-compose.yml:30` healthcheck and `frontend/nginx.conf:16` hardcode `4000`; `frontend/vite.config.ts:29` hardcodes `localhost:4000` for dev. Changing the port locally requires three coordinated edits, and in Docker the nginx config is baked into the frontend image, so it is not a runtime-configurable knob at all.
+- `docker-compose.yml:30` healthcheck hardcodes `3000`, and the Compose frontend's `BACKEND_URL` (`http://backend:3000`) also assumes it. `frontend/vite.config.ts:21` hardcodes `localhost:3000` for dev. Changing the port in Docker requires coordinated edits to the healthcheck and `BACKEND_URL`.
 
-**Impact:** Operators can believe they changed the backend port via `.env` while Compose silently keeps the container on 4000; updating `backend/.env` per docs cannot change a built frontend image. This is a configuration/documentation trap, though the default works.
+**Impact:** Operators can believe they changed the backend port via `PORT` in `.env` while Compose silently keeps the container on 3000. This is a configuration/documentation trap, though the default works.
 
 **Fix:** Either:
-- Document clearly that the Docker stack's backend port is fixed at 4000 (remove/qualify the `PORT` note in the Docker context, keep it local-dev only); or
-- Pass `PORT` through Compose and template nginx/healthcheck (e.g. nginx `envsubst` template + Compose healthcheck using `$${PORT}`), or expose one shared `${BACKEND_PORT:-4000}` value consistently. Until then, add a note in `.env.example`/README that `PORT` applies to local non-Docker runs only.
+- Document clearly that the Docker stack's backend port is fixed at 3000 (keep the `PORT` note local-dev only); or
+- Pass `PORT` through Compose, make the healthcheck use `$${PORT}`, and derive/align `BACKEND_URL` (e.g. expose one shared `${BACKEND_PORT:-3000}` value consistently). Until then, note in `.env.example`/README that `PORT` applies to local non-Docker runs only.
 
 #### M8. Credential and token handling gaps (several carried over from prior reviews)
 
@@ -314,7 +316,7 @@ Then update README wording to match. Consider a CI check that fails if `.env*` (
 - **No rate limiting** on login/register (and quiz-generation endpoints) remains open from `Review.md`; Argon2 slows brute force but does not prevent online guessing or registration abuse.
 - **Password validation** has a minimum length but no maximum; a huge password request could make Argon2 hash large inputs. Username validation is byte-length only with no character policy.
 
-**Fix (prioritized):** verify a dummy Argon2 hash for unknown usernames to equalize login timing; add per-IP/per-username rate limiting at nginx or tower layer; add global `401` handling and clear stored auth on expiry; consider an `HttpOnly; Secure; SameSite` cookie or short-lived access + refresh tokens instead of long-lived `localStorage` JWTs; make token TTL configurable and add `iss`/`aud`; cap password length (and define username charset).
+**Fix (prioritized):** verify a dummy Argon2 hash for unknown usernames to equalize login timing; add per-IP/per-username rate limiting at the reverse proxy or tower layer; add global `401` handling and clear stored auth on expiry; consider an `HttpOnly; Secure; SameSite` cookie or short-lived access + refresh tokens instead of long-lived `localStorage` JWTs; make token TTL configurable and add `iss`/`aud`; cap password length (and define username charset).
 
 ### Low priority / hardening
 
@@ -331,8 +333,8 @@ Then update README wording to match. Consider a CI check that fails if `.env*` (
 **Locations:** `.env.example:1-18`, `backend/.env.example:1-21`, `README.md:104-133,154-173`, `.gitlab-ci.yml:308-372`, `docs/ci-cd-plan.md` (§6.2, §6.3, §6.8).
 
 **Problem:**
-- Root `.env.example` documents `POSTGRES_*`, `JWT_SECRET`, `REGISTRY_IMAGE`, `GHCR_USER/TOKEN`, but not optional Compose/deploy knobs (`RUST_LOG`, `FRONTEND_BIND`, `FRONTEND_PORT`, `HEALTH_URL`). Backend `.env.example` does not mention `RUST_LOG` (optional) or that `CORS_ORIGINS` defaults are dev-only.
-- README's "Secrets & Configuration" file table lists root `.env` as only `POSTGRES_*`, `JWT_SECRET` and omits `REGISTRY_IMAGE`/`GHCR_*`; it says "every variable is required" while several have defaults (`FRONTEND_*`, `RUST_LOG`, image vars).
+- Root `.env.example` documents `POSTGRES_*`, `JWT_SECRET`, image vars, `FRONTEND_HOST`/`FRONTEND_PORT`, `BACKEND_URL`, `REGISTRY_IMAGE`, `GHCR_USER/TOKEN`, but not optional Compose/deploy knobs (`RUST_LOG`, `HEALTH_URL`). Backend `.env.example` does not mention `RUST_LOG` (optional) or that `CORS_ORIGINS` defaults are dev-only.
+- README's "Secrets & Configuration" file table lists root `.env` as only `POSTGRES_*`, `JWT_SECRET` and omits the image vars, `FRONTEND_HOST`/`FRONTEND_PORT`, `BACKEND_URL`, `REGISTRY_IMAGE`, and `GHCR_*`; it says "every variable is required" while `RUST_LOG` has a default and `HEALTH_URL`/`GHCR_*` are optional.
 - CI deploy jobs depend on GitLab variables (`STAGING_DEPLOY_*`, `PROD_DEPLOY_*`, `STAGING_HEALTH_URL`, `PROD_HEALTH_URL`) that are not listed in README; the health URL fallbacks point at `staging.example.com` / `quiz.example.com`, which will fail health verification unless overridden.
 - `docs/ci-cd-plan.md` describes a different registry variable inventory and a flat `/opt/oobleck/deploy.sh` layout, while the repo has `deploy/deploy.sh` and `REGISTRY_USERNAME`/`REGISTRY_USER` split.
 
@@ -376,7 +378,7 @@ Then update README wording to match. Consider a CI check that fails if `.env*` (
 | Medium | M4 | `chmod 600` local `.env` files; stop duplicating secrets |
 | Medium | M5 | Harden `deploy.sh` `.env` handling, `umask 077` backups, lock file, registry logout |
 | Medium | M6 | Unify `REGISTRY_USER`/`REGISTRY_USERNAME` and registry coordinates; sync docs |
-| Medium | M7 | Clarify/fix `PORT` handling between backend, Compose, nginx, Vite |
+| Medium | M7 | Clarify/fix `PORT` handling between backend, Compose, `BACKEND_URL`, Vite |
 | Medium | M8 | Login timing, rate limiting, token storage/expiry/rotation gaps |
 | Low | L1–L5 | Redact secret `Debug`, docs/variable matrix, `dotenvy` error handling, secret scanning + config tests, container/backup hardening |
 

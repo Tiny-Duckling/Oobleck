@@ -11,9 +11,9 @@
 What the pipeline has to work with:
 
 - **Backend:** Rust/Axum, SQLx with embedded migrations (`sqlx::migrate!`). No `query!` macros, so compiling does **not** need a live database. `Cargo.lock` is committed.
-- **Frontend:** SvelteKit 5 + TypeScript, static SPA build via `adapter-static`, `bun.lock` committed.
-- **Runtime:** PostgreSQL 16, backend on `:4000`, frontend nginx on `:80` proxying `/api` to the backend.
-- **Docker:** both services have multi-stage Dockerfiles; root `docker-compose.yml` builds locally and publishes only the frontend port (the API is reachable only through nginx).
+- **Frontend:** SvelteKit 5 + TypeScript, client-side SPA served by `@sveltejs/adapter-bun`, `bun.lock` committed.
+- **Runtime:** PostgreSQL 16, backend on `:3000`, frontend Bun server on `:4000` proxying `/api` to the backend.
+- **Docker:** both services have multi-stage Dockerfiles; root `docker-compose.yml` builds locally and publishes only the frontend port (the API is reachable only through the frontend server).
 - **Tests today:** 8 backend tests (CORS parsing only), zero frontend tests.
 - **Checks today:** `bun run check` and `bun run build` pass. `cargo fmt --check` and Clippy are **not clean** (11 warnings, formatting diffs), so strict gates cannot be switched on immediately.
 - **Secrets:** only `.env.example` files are tracked; real `.env` files are gitignored. Good baseline.
@@ -58,7 +58,7 @@ Registry: **GitHub Container Registry** (`ghcr.io/tiny-duckling/oobleck`).
 SERVERS
 ├── Pre-Production (Staging VPS or isolated staging stack on port :8081)
 │   └── /opt/oobleck-staging/{.env, docker-compose.yml, deploy.sh}
-└── Production (Production VPS on port :8080 behind Caddy TLS :80/:443)
+└── Production (Production VPS on port :4000 behind Caddy TLS :80/:443)
     └── /opt/oobleck/{.env, docker-compose.yml, deploy.sh}
 ```
 
@@ -183,17 +183,17 @@ Rather than maintaining multiple compose files for different environments (which
 - **Images:**
   ```yaml
   backend:
-    image: ${BACKEND_IMAGE:-oobleck-backend:local}
+    image: ${BACKEND_IMAGE:?set BACKEND_IMAGE in .env}
     build: ./backend
   frontend:
-    image: ${FRONTEND_IMAGE:-oobleck-frontend:local}
+    image: ${FRONTEND_IMAGE:?set FRONTEND_IMAGE in .env}
     build: ./frontend
   ```
-  - In local dev: defaults to building from source (`./backend`, `./frontend`).
+  - In local dev: `.env.example` sets `BACKEND_IMAGE=oobleck-backend:local` and `FRONTEND_IMAGE=oobleck-frontend:local`, and Compose builds from source (`./backend`, `./frontend`). Both variables are required, so a missing image reference fails fast instead of silently falling back to a local tag.
   - In pre-prod & prod: `.env` sets `REGISTRY_IMAGE=ghcr.io/tiny-duckling/oobleck`, and `deploy.sh` derives `BACKEND_IMAGE` and `FRONTEND_IMAGE` as `$REGISTRY_IMAGE/{backend,frontend}:$IMAGE_TAG`, so Compose pulls pre-built images without compiling on the server.
 - **Port Exposure:**
-  - Backend: No host port is published in any environment; the frontend nginx reaches it over the Compose network at `backend:4000`.
-  - Frontend: Bind to localhost behind Caddy in production via `FRONTEND_BIND=127.0.0.1` and `FRONTEND_PORT=8080`.
+  - Backend: No host port is published in any environment; the frontend server reaches it over the Compose network at `backend:3000` (local) or via the configured `BACKEND_URL`.
+  - Frontend: Bind to localhost behind Caddy in production via `FRONTEND_HOST=127.0.0.1` and `FRONTEND_PORT=4000` (both required, no Compose defaults).
   - Database: Publishes no host port in any environment; accessed only through internal Compose network.
 - **Healthchecks:**
   - Embedded in the base `docker-compose.yml` with `pg_isready` for `db` and `/api/health` curl for `backend`.
@@ -240,7 +240,7 @@ Staging uses the same scripts with a separate directory, `COMPOSE_PROJECT_NAME=o
      ```
    - Pulls and deploys `:sha-$CI_COMMIT_SHA` via `docker compose up -d --wait`.
    - Backend automatically applies new migrations via `sqlx::migrate!`.
-   - Polls `http://127.0.0.1:8080/api/health`.
+   - Polls `http://127.0.0.1:4000/api/health`.
 4. `smoke-production` validates public HTTPS health and critical paths.
 5. If the smoke test fails:
    - Automated rollback is immediately triggered, restarting the previous container tag saved in `.last_good_tag`.
@@ -267,8 +267,8 @@ Because Pre-Production runs migrations before Production:
 
 ### 6.7 TLS and network
 
-- Caddy on the host (or a Caddy compose service) terminates TLS and proxies to `127.0.0.1:8080`. Caddy handles certificates automatically.
-- Firewall: allow only `22`, `80`, `443`. Do not expose `4000` or `5432`.
+- Caddy on the host (or a Caddy compose service) terminates TLS and proxies to `127.0.0.1:4000`. Caddy handles certificates automatically.
+- Firewall: allow only `22`, `80`, `443`. Do not expose `3000`, `4000`, or `5432`.
 - Keep `restart: unless-stopped` on all services.
 - Add an uptime check against `https://<domain>/api/health` (UptimeRobot, Healthchecks.io, or similar).
 
@@ -360,7 +360,7 @@ Rules:
 - Coverage ratchet.
 - Optional Playwright smoke against staging.
 - Custom CI image with `cargo-audit`, `cargo-llvm-cov`, and `cargo-nextest` preinstalled to cut install time.
-- Consider two backend replicas behind nginx for near-zero-downtime restarts.
+- Consider two backend replicas behind a reverse proxy/LB for near-zero-downtime restarts.
 - Backups: weekly offsite copy + restore drill.
 
 ## 9. Acceptance criteria
@@ -385,7 +385,7 @@ Rules:
 | GitLab tier lacks Dependency Scanning | `cargo audit` + `bun audit` as the blocking baseline |
 | CVE noise blocks unrelated MRs | Fail on CRITICAL, report HIGH; expiring ignores with issues |
 | Single VPS is a single point of failure | Backups, restart policies, uptime monitoring; managed Postgres later |
-| Compose recreate causes brief downtime | Accept for now; add replicas + nginx upstream later |
+| Compose recreate causes brief downtime | Accept for now; add replicas + reverse proxy/LB later |
 | Forward-only migrations make rollback unsafe | Expand/contract migrations; pre-deploy dump |
 | Registry storage growth | Cleanup policy; keep semver, expire SHA/MR tags |
 | Accidental destructive seed in production | Never call `seed_gre --reset` from deploy scripts |
@@ -611,10 +611,10 @@ $COMPOSE pull backend frontend
 IMAGE_TAG="$IMAGE_TAG" $COMPOSE up -d --wait --wait-timeout 180
 
 for _ in $(seq 1 30); do
-  curl -fsS http://127.0.0.1:8080/api/health >/dev/null && break
+  curl -fsS http://127.0.0.1:4000/api/health >/dev/null && break
   sleep 2
 done
-curl -fsS http://127.0.0.1:8080/api/health >/dev/null
+curl -fsS http://127.0.0.1:4000/api/health >/dev/null
 
 printf '%s' "$PREVIOUS" > .last_good_tag
 printf '%s' "$IMAGE_TAG" > .current_tag

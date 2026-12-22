@@ -28,12 +28,12 @@ impl ConfigError {
 }
 
 /// Listen port used when `PORT` is not set. Kept in one place; the Docker
-/// healthcheck and nginx `proxy_pass` must be updated if this changes.
-pub const DEFAULT_PORT: u16 = 4000;
+/// healthcheck and `BACKEND_URL` must be updated if this changes.
+pub const DEFAULT_PORT: u16 = 3000;
 
 /// Parse the optional `PORT` variable: absent uses the default, present must
 /// be a valid non-zero `u16`. Invalid values fail startup instead of silently
-/// falling back, so a typo cannot surface later as an nginx 502.
+/// falling back, so a typo cannot surface later as a proxy 502.
 pub fn parse_port(raw: Option<&str>) -> Result<u16, ConfigError> {
     match raw {
         None => Ok(DEFAULT_PORT),

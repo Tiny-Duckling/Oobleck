@@ -46,7 +46,7 @@ $COMPOSE pull backend frontend
 $COMPOSE up -d --wait --wait-timeout 180
 
 # Verify health endpoint
-HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:${FRONTEND_PORT:-8080}/api/health}"
+HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:${FRONTEND_PORT:?set FRONTEND_PORT in .env}/api/health}"
 echo "Verifying health endpoint at ${HEALTH_URL}..."
 HEALTH_OK=0
 for _ in $(seq 1 30); do

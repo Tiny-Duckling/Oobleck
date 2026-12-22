@@ -4,7 +4,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BASE_URL="${1:-${BASE_URL:-http://localhost:8080}}"
+BASE_URL="${1:-${BASE_URL:-http://localhost:4000}}"
 MODE="${2:-all}"
 REPORT_DIR="${REPORT_DIR:-$SCRIPT_DIR/report}"
 
