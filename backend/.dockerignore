@@ -1,4 +1,10 @@
 target/
-.idea/
-.env
-.env.local
+.cargo/
+
+coverage/
+lcov.info
+coverage.xml
+
+.vscode/
+
+.env*

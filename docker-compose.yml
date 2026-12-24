@@ -38,8 +38,6 @@ services:
     build: ./frontend
     environment:
       BACKEND_URL: ${BACKEND_URL:?set BACKEND_URL in .env}
-      HOST: 0.0.0.0
-      PORT: 4000
     ports:
       - target: 4000
         published: "${FRONTEND_PORT:?set FRONTEND_PORT in .env}"

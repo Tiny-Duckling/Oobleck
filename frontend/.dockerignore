@@ -1,5 +1,11 @@
 node_modules/
-.svelte-kit/
 build/
+.svelte-kit/
+
+coverage/
+lcov.info
+coverage.xml
+
 .vscode/
+
 .env

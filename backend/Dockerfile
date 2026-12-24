@@ -1,8 +1,7 @@
-# ---- build stage ----
+# Build
 FROM rust:1-slim-trixie AS build
 WORKDIR /app
 
-# Cache the dependency build: copy manifests first, then sources.
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 COPY migrations ./migrations
@@ -19,10 +18,12 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release --bins \
     && cp target/release/oobleck-backend target/release/seed target/release/seed_gre /usr/local/bin/
 
-# ---- runtime stage ----
-FROM debian:trixie-slim
+# Runtime
+FROM debian:trixie-slim AS runner
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
+    && groupadd --gid 10001 app \
+    && useradd --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /usr/local/bin/oobleck-backend /usr/local/bin/oobleck-backend
@@ -36,4 +37,5 @@ RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 EXPOSE 3000
 
 # Seed (idempotent) then start the API. JWT_SECRET must be provided via env.
+USER 10001:10001
 ENTRYPOINT ["docker-entrypoint.sh"]
