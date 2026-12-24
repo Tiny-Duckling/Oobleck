@@ -74,7 +74,8 @@ cp .env.example .env   # gitignored; never commit this file
 # Edit backend/.env and set real values:
 #   DATABASE_URL=postgres://quizadmin:<your-password>@localhost:5432/quizdevdb02
 #   JWT_SECRET=<output of: openssl rand -base64 48>   (>= 32 chars, required)
-#   PORT=3000   (optional; defaults to 3000)
+#   HOST=127.0.0.1  (required; Compose uses 0.0.0.0)
+#   PORT=3000   (required)
 #   CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173   (optional)
 
 cargo run --bin seed      # run migrations + load 3 sample quizzes
@@ -161,7 +162,7 @@ tracked files.
 
 | File | Purpose | Gitignored |
 | --- | --- | --- |
-| `backend/.env` | Local (non-Docker) backend: `DATABASE_URL`, `JWT_SECRET`, `PORT`, `CORS_ORIGINS` | yes |
+| `backend/.env` | Local (non-Docker) backend: `DATABASE_URL`, `JWT_SECRET`, `RUST_LOG`, `HOST`, `PORT`, `CORS_ORIGINS` | yes |
 | `.env` (repo root) | Docker Compose: `POSTGRES_*`, `JWT_SECRET` | yes |
 | `backend/.env.example` / `.env.example` | Templates to copy from | no |
 

@@ -69,7 +69,7 @@ On any missing/invalid/expired token, the extractor rejects with `AppError::Unau
 `backend/src/config.rs`:
 
 - `Config::from_env()` reads `JWT_SECRET` (required). Values shorter than **32 characters** fail startup with `ConfigError::WeakJwtSecret`; the error suggests `openssl rand -base64 48`.
-- `JWT_SECRET`, `DATABASE_URL`, `PORT` (default `3000`), and `CORS_ORIGINS` are loaded at startup.
+- `JWT_SECRET`, `DATABASE_URL`, `HOST`, `PORT`, and `CORS_ORIGINS` are loaded at startup; `HOST` must be an IP address and `PORT` must be a non-zero `u16`.
 - `AppState { db: PgPool, jwt_secret: String }` is shared with all routes and cloned per request by the extractor.
 - CORS (`backend/src/main.rs`) only allows configured origins and the `Authorization` + `Content-Type` headers, with a one-day preflight cache.
 

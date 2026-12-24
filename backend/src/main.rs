@@ -1,36 +1,39 @@
+use anyhow::Context;
 use axum::http::{header, Method};
 use oobleck_backend::config::{AppState, Config};
 use sqlx::postgres::PgPoolOptions;
+use std::net::SocketAddr;
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
+use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
 async fn main() {
     if let Err(e) = run().await {
-        eprintln!("error: {e}");
+        eprintln!("error: {e:#}");
         std::process::exit(1);
     }
 }
 
-async fn run() -> Result<(), Box<dyn std::error::Error>> {
+async fn run() -> anyhow::Result<()> {
     dotenvy::dotenv().ok();
 
-    let config = Config::from_env()?;
+    let filter = EnvFilter::try_from_default_env().context("parse RUST_LOG")?;
+    tracing_subscriber::fmt().with_env_filter(filter).init();
 
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "oobleck_backend=debug,tower_http=info".into()),
-        )
-        .init();
+    let config = Config::from_env().context("load configuration")?;
 
     let pool = PgPoolOptions::new()
         .max_connections(10)
         .connect(&config.database_url)
-        .await?;
+        .await
+        .context("connect to database")?;
 
     // Run migrations on startup.
-    sqlx::migrate!("./migrations").run(&pool).await?;
+    sqlx::migrate!("./migrations")
+        .run(&pool)
+        .await
+        .context("run database migrations")?;
 
     let state = AppState {
         db: pool.clone(),
@@ -49,10 +52,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .layer(cors)
         .layer(TraceLayer::new_for_http());
 
-    let addr = format!("0.0.0.0:{}", config.port);
-    let listener = tokio::net::TcpListener::bind(&addr).await?;
+    let addr = SocketAddr::new(config.host, config.port);
+    let listener = tokio::net::TcpListener::bind(addr)
+        .await
+        .with_context(|| format!("bind {addr}"))?;
     tracing::info!("listening on http://{addr}");
 
-    axum::serve(listener, app).await?;
+    axum::serve(listener, app).await.context("serve HTTP")?;
     Ok(())
 }

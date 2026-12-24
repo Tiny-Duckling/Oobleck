@@ -1,9 +1,10 @@
+use std::net::IpAddr;
+
 use axum::http::HeaderValue;
 use sqlx::PgPool;
 use thiserror::Error;
 use url::Url;
 
-/// Configuration errors, surfaced with actionable messages at startup.
 #[derive(Debug, Error)]
 pub enum ConfigError {
     #[error("{0} is not set (copy backend/.env.example to backend/.env)")]
@@ -17,6 +18,9 @@ pub enum ConfigError {
     )]
     InvalidCorsOrigin(String),
 
+    #[error("HOST must be an IP address (got {0:?})")]
+    InvalidHost(String),
+
     #[error("PORT must be an integer between 1 and 65535 (got {0:?})")]
     InvalidPort(String),
 }
@@ -27,22 +31,21 @@ impl ConfigError {
     }
 }
 
-/// Listen port used when `PORT` is not set. Kept in one place; the Docker
-/// healthcheck and `BACKEND_URL` must be updated if this changes.
-pub const DEFAULT_PORT: u16 = 3000;
+/// Parse the required `HOST` variable as the IP address to bind to.
+/// Hostnames are rejected so startup does not depend on DNS resolution.
+pub fn parse_host(raw: &str) -> Result<IpAddr, ConfigError> {
+    raw.parse::<IpAddr>()
+        .map_err(|_| ConfigError::InvalidHost(raw.to_string()))
+}
 
-/// Parse the optional `PORT` variable: absent uses the default, present must
-/// be a valid non-zero `u16`. Invalid values fail startup instead of silently
-/// falling back, so a typo cannot surface later as a proxy 502.
-pub fn parse_port(raw: Option<&str>) -> Result<u16, ConfigError> {
-    match raw {
-        None => Ok(DEFAULT_PORT),
-        Some(value) => value
-            .parse::<u16>()
-            .ok()
-            .filter(|port| *port != 0)
-            .ok_or_else(|| ConfigError::InvalidPort(value.to_string())),
-    }
+/// Parse the required `PORT` variable: must be a valid non-zero `u16`.
+/// Invalid values fail startup instead of silently falling back, so a typo
+/// cannot surface later as a proxy 502.
+pub fn parse_port(raw: &str) -> Result<u16, ConfigError> {
+    raw.parse::<u16>()
+        .ok()
+        .filter(|port| *port != 0)
+        .ok_or_else(|| ConfigError::InvalidPort(raw.to_string()))
 }
 
 /// Parse and normalize a CORS origin to the exact form browsers send in the
@@ -83,11 +86,11 @@ pub struct AppState {
     pub jwt_secret: String,
 }
 
-/// Runtime configuration, loaded from the environment (see `backend/.env.example`).
 #[derive(Clone, Debug)]
 pub struct Config {
     pub database_url: String,
     pub jwt_secret: String,
+    pub host: IpAddr,
     pub port: u16,
     pub cors_origins: Vec<HeaderValue>,
 }
@@ -101,13 +104,8 @@ impl Config {
             return Err(ConfigError::WeakJwtSecret(jwt_secret.len()));
         }
 
-        let port = match std::env::var("PORT") {
-            Ok(raw) => parse_port(Some(&raw))?,
-            Err(std::env::VarError::NotPresent) => parse_port(None)?,
-            Err(std::env::VarError::NotUnicode(_)) => {
-                return Err(ConfigError::InvalidPort("<non-unicode>".to_string()));
-            }
-        };
+        let host = parse_host(&ConfigError::var("HOST")?)?;
+        let port = parse_port(&ConfigError::var("PORT")?)?;
 
         let cors_origins = std::env::var("CORS_ORIGINS")
             .unwrap_or_else(|_| "http://localhost:5173,http://127.0.0.1:5173".to_string())
@@ -120,6 +118,7 @@ impl Config {
         Ok(Self {
             database_url,
             jwt_secret,
+            host,
             port,
             cors_origins,
         })

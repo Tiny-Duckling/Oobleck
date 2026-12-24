@@ -1,3 +1,4 @@
+use anyhow::Context;
 use std::collections::{HashMap, HashSet};
 
 use sqlx::postgres::PgPoolOptions;
@@ -168,8 +169,9 @@ fn make_cloze(sentence: &str, word: &str) -> Option<String> {
     None
 }
 
-fn parse_words() -> Vec<Word> {
-    let raw: Vec<serde_json::Value> = serde_json::from_str(WORDS_JSON).expect("parse gregmat data");
+fn parse_words() -> anyhow::Result<Vec<Word>> {
+    let raw: Vec<serde_json::Value> =
+        serde_json::from_str(WORDS_JSON).context("parse gregmat_words.json")?;
 
     let mut words = Vec::new();
     let mut seen = HashSet::new();
@@ -213,7 +215,7 @@ fn parse_words() -> Vec<Word> {
         });
     }
     words.sort_by(|a, b| a.group.cmp(&b.group).then(a.word.cmp(&b.word)));
-    words
+    Ok(words)
 }
 
 // ---------------------------------------------------------------------------
@@ -422,33 +424,37 @@ fn questions_for_word(
 // ---------------------------------------------------------------------------
 
 /// Insert the subject if missing and return its id.
-async fn ensure_subject(
-    pool: &sqlx::PgPool,
-    name: &str,
-) -> Result<Uuid, Box<dyn std::error::Error>> {
+async fn ensure_subject(pool: &sqlx::PgPool, name: &str) -> anyhow::Result<Uuid> {
     sqlx::query("INSERT INTO subjects (name) VALUES ($1) ON CONFLICT (name) DO NOTHING")
         .bind(name)
         .execute(pool)
-        .await?;
+        .await
+        .with_context(|| format!("insert subject {name:?}"))?;
     let id: Uuid = sqlx::query_scalar("SELECT id FROM subjects WHERE name = $1")
         .bind(name)
         .fetch_one(pool)
-        .await?;
+        .await
+        .with_context(|| format!("look up subject {name:?}"))?;
     Ok(id)
 }
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn main() -> anyhow::Result<()> {
     dotenvy::dotenv().ok();
 
-    let database_url = std::env::var("DATABASE_URL")
-        .map_err(|_| "DATABASE_URL is not set (copy backend/.env.example to backend/.env)")?;
+    let database_url = std::env::var("DATABASE_URL").context(
+        "DATABASE_URL is not set (copy backend/.env.example to backend/.env)",
+    )?;
     let pool = PgPoolOptions::new()
         .max_connections(5)
         .connect(&database_url)
-        .await?;
+        .await
+        .context("connect to database")?;
 
-    sqlx::migrate!("./migrations").run(&pool).await?;
+    sqlx::migrate!("./migrations")
+        .run(&pool)
+        .await
+        .context("run database migrations")?;
 
     // --reset: wipe existing GRE quizzes (and attempts on them) so the current
     // question-generation logic can rebuild everything from scratch.
@@ -473,7 +479,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .await?;
     }
 
-    let words = parse_words();
+    let words = parse_words()?;
     println!(
         "parsed {} words ({} with meanings, {} with synonyms)",
         words.len(),

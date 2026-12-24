@@ -1,3 +1,4 @@
+use anyhow::Context;
 use sqlx::postgres::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use uuid::Uuid;
@@ -145,30 +146,37 @@ fn quizzes() -> Vec<SeedQuiz> {
 }
 
 /// Insert the subject if missing and return its id.
-async fn ensure_subject(pool: &PgPool, name: &str) -> Result<Uuid, Box<dyn std::error::Error>> {
+async fn ensure_subject(pool: &PgPool, name: &str) -> anyhow::Result<Uuid> {
     sqlx::query("INSERT INTO subjects (name) VALUES ($1) ON CONFLICT (name) DO NOTHING")
         .bind(name)
         .execute(pool)
-        .await?;
+        .await
+        .with_context(|| format!("insert subject {name:?}"))?;
     let id: Uuid = sqlx::query_scalar("SELECT id FROM subjects WHERE name = $1")
         .bind(name)
         .fetch_one(pool)
-        .await?;
+        .await
+        .with_context(|| format!("look up subject {name:?}"))?;
     Ok(id)
 }
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn main() -> anyhow::Result<()> {
     dotenvy::dotenv().ok();
 
-    let database_url = std::env::var("DATABASE_URL")
-        .map_err(|_| "DATABASE_URL is not set (copy backend/.env.example to backend/.env)")?;
+    let database_url = std::env::var("DATABASE_URL").context(
+        "DATABASE_URL is not set (copy backend/.env.example to backend/.env)",
+    )?;
     let pool = PgPoolOptions::new()
         .max_connections(5)
         .connect(&database_url)
-        .await?;
+        .await
+        .context("connect to database")?;
 
-    sqlx::migrate!("./migrations").run(&pool).await?;
+    sqlx::migrate!("./migrations")
+        .run(&pool)
+        .await
+        .context("run database migrations")?;
 
     // Skip quizzes that already exist so this can run on every container start.
     let existing: std::collections::HashSet<String> =

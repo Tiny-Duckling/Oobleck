@@ -3,7 +3,9 @@
 //! Lives in the separate `tests/` folder (integration tests, not inline unit
 //! tests), exercising the public API of the `oobleck_backend` library crate.
 
-use oobleck_backend::config::{parse_origin, parse_port, DEFAULT_PORT};
+use std::net::IpAddr;
+
+use oobleck_backend::config::{parse_host, parse_origin, parse_port};
 
 fn origin(raw: &str) -> String {
     parse_origin(raw).unwrap().to_str().unwrap().to_string()
@@ -60,19 +62,28 @@ fn rejects_credentials() {
 }
 
 #[test]
-fn port_defaults_only_when_unset() {
-    assert_eq!(parse_port(None).unwrap(), DEFAULT_PORT);
+fn accepts_valid_hosts() {
+    assert_eq!(parse_host("0.0.0.0").unwrap(), IpAddr::from([0, 0, 0, 0]));
+    assert_eq!(parse_host("127.0.0.1").unwrap(), IpAddr::from([127, 0, 0, 1]));
+    assert_eq!(parse_host("::1").unwrap(), "::1".parse::<IpAddr>().unwrap());
+}
+
+#[test]
+fn rejects_invalid_hosts() {
+    for raw in ["", "localhost", "999.1.1.1", "127.0.0.1:3000"] {
+        assert!(parse_host(raw).is_err(), "{raw:?} should be rejected");
+    }
 }
 
 #[test]
 fn accepts_valid_ports() {
-    assert_eq!(parse_port(Some("3000")).unwrap(), 3000);
-    assert_eq!(parse_port(Some("65535")).unwrap(), 65535);
+    assert_eq!(parse_port("3000").unwrap(), 3000);
+    assert_eq!(parse_port("65535").unwrap(), 65535);
 }
 
 #[test]
 fn rejects_invalid_ports_instead_of_falling_back() {
     for raw in ["", "abc", "0", "-1", "65536", "3000 ", "30OO"] {
-        assert!(parse_port(Some(raw)).is_err(), "{raw:?} should be rejected");
+        assert!(parse_port(raw).is_err(), "{raw:?} should be rejected");
     }
 }
