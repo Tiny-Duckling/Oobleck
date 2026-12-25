@@ -2,7 +2,7 @@ mod common;
 
 use axum::http::{Method, StatusCode};
 use common::{app_state, create_quiz, create_user, request, QuestionSpec};
-use oobleck_backend::app;
+use oobleck_backend::routes::build_router;
 use sqlx::PgPool;
 
 #[sqlx::test(migrations = "./migrations")]
@@ -19,7 +19,7 @@ async fn history_and_review_include_unsubmitted_attempts_for_owner_only(pool: Pg
         }],
     )
     .await;
-    let app = app(app_state(&pool));
+    let app = build_router(app_state(&pool));
 
     let (status, body) = request(
         &app,

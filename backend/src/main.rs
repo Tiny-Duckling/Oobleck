@@ -21,7 +21,7 @@ async fn run() -> anyhow::Result<()> {
     let filter = EnvFilter::try_from_default_env().context("parse RUST_LOG")?;
     tracing_subscriber::fmt().with_env_filter(filter).init();
 
-    let config = Config::from_env().context("load configuration")?;
+    let config = Config::load().context("load configuration")?;
 
     let pool = PgPoolOptions::new()
         .max_connections(10)
@@ -48,7 +48,7 @@ async fn run() -> anyhow::Result<()> {
         // re-running OPTIONS before every cross-origin request.
         .max_age(std::time::Duration::from_secs(86_400));
 
-    let app = oobleck_backend::app(state)
+    let app = oobleck_backend::routes::build_router(state)
         .layer(cors)
         .layer(TraceLayer::new_for_http());
 

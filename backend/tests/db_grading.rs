@@ -2,7 +2,7 @@ mod common;
 
 use axum::http::{Method, StatusCode};
 use common::{app_state, create_quiz, create_user, request, QuestionSpec};
-use oobleck_backend::app;
+use oobleck_backend::routes::build_router;
 use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -33,7 +33,7 @@ fn grading_quiz(pool: &PgPool) -> impl std::future::Future<Output = common::Quiz
 async fn grades_correct_wrong_and_unanswered_answers(pool: PgPool) {
     let user = create_user(&pool, "alice").await;
     let quiz = grading_quiz(&pool).await;
-    let app = app(app_state(&pool));
+    let app = build_router(app_state(&pool));
 
     let (status, body) = request(
         &app,
@@ -133,7 +133,7 @@ async fn grades_correct_wrong_and_unanswered_answers(pool: PgPool) {
 async fn start_attempt_is_idempotent_and_submit_without_attempt_id_works(pool: PgPool) {
     let user = create_user(&pool, "bob").await;
     let quiz = grading_quiz(&pool).await;
-    let app = app(app_state(&pool));
+    let app = build_router(app_state(&pool));
 
     let (status, first) = request(
         &app,
@@ -209,7 +209,7 @@ async fn submit_rejects_foreign_attempt_wrong_quiz_and_missing_quiz(pool: PgPool
         }],
     )
     .await;
-    let app = app(app_state(&pool));
+    let app = build_router(app_state(&pool));
 
     let (status, body) = request(
         &app,
@@ -280,7 +280,7 @@ async fn submit_rejects_foreign_attempt_wrong_quiz_and_missing_quiz(pool: PgPool
 async fn concurrent_start_attempt_and_double_submit(pool: PgPool) {
     let user = create_user(&pool, "concurrent").await;
     let quiz = grading_quiz(&pool).await;
-    let app = app(app_state(&pool));
+    let app = build_router(app_state(&pool));
 
     let uri = format!("/api/quizzes/{}/attempt", quiz.id);
     let (first, second) = tokio::join!(

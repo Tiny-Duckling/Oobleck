@@ -83,6 +83,12 @@ cargo run --bin seed_gre  # optional: load 37 GregMat GRE vocabulary quizzes
 cargo run                 # start API on http://localhost:3000
 ```
 
+Backend configuration is layered: an optional `config.toml` in the backend
+working directory (or the path in `CONFIG_FILE`, which must exist if set) is
+read first, then environment variables — including those from `backend/.env`
+— override it. Keep secrets in `.env`; put non-secret defaults in
+`config.toml` (see `backend/config.toml.example`).
+
 The backend validates `JWT_SECRET` at startup: it must be at least 32
 characters, or the process refuses to start. The `CHANGE_ME` placeholder in
 `backend/.env.example` is deliberately shorter than that, and the root
@@ -163,12 +169,26 @@ tracked files.
 | File | Purpose | Gitignored |
 | --- | --- | --- |
 | `backend/.env` | Local (non-Docker) backend: `DATABASE_URL`, `JWT_SECRET`, `RUST_LOG`, `HOST`, `PORT`, `CORS_ORIGINS` | yes |
+| `backend/config.toml` (optional) | Non-secret backend defaults (e.g. `host`, `port`, `cors_origins`); environment variables override it | no — never put secrets here |
 | `.env` (repo root) | Docker Compose: `POSTGRES_*`, `JWT_SECRET` | yes |
 | `backend/.env.example` / `.env.example` | Templates to copy from | no |
+| `backend/config.toml.example` | Example TOML config | no |
 
-- Backend config is read from the environment (loaded via `dotenvy`) and
-  validated in `backend/src/config.rs` (`Config::from_env`) — bad/missing
-  secrets fail fast at startup instead of surfacing later.
+- Backend config is layered and validated in `backend/src/config.rs`
+  (`Config::load`): an optional TOML file (`CONFIG_FILE`, default `config.toml`)
+  is loaded first, then environment variables (loaded via `dotenvy` locally,
+  injected by Compose in Docker) override those values. `Config::from_layers`
+  exposes the same layering for tests. Bad/missing values fail fast at startup
+  instead of surfacing later.
+- Keep secrets (`DATABASE_URL`, `JWT_SECRET`) in the environment; when a
+  `config.toml` provides defaults it looks like:
+
+  ```toml
+  host = "127.0.0.1"
+  port = 3000
+  cors_origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
+  ```
+
 - `JWT_SECRET` must be ≥ 32 chars; generate with `openssl rand -base64 48`.
 - The frontend has no secrets: `VITE_API_BASE` is a non-secret build-time
   override, the API base defaults to a relative `/api`, and `BACKEND_URL` is a

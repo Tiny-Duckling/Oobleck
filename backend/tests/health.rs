@@ -1,4 +1,4 @@
-use oobleck_backend::routes::health;
+use oobleck_backend::routes::health::health;
 
 #[tokio::test]
 async fn test_health_endpoint_returns_ok() {

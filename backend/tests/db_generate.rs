@@ -2,7 +2,7 @@ mod common;
 
 use axum::http::{Method, StatusCode};
 use common::{app_state, create_quiz, create_subject, create_user, request, QuestionSpec};
-use oobleck_backend::app;
+use oobleck_backend::routes::build_router;
 use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -39,7 +39,7 @@ async fn generate_copies_questions_and_hides_generated_quizzes_from_list(pool: P
         &source_quiz_spec(),
     )
     .await;
-    let app = app(app_state(&pool));
+    let app = build_router(app_state(&pool));
 
     // Subject lookup is case-insensitive.
     let (status, body) = request(
@@ -157,7 +157,7 @@ async fn generate_clamps_count_and_handles_bad_subjects(pool: PgPool) {
     )
     .await;
     create_subject(&pool, "Empty Subject").await;
-    let app = app(app_state(&pool));
+    let app = build_router(app_state(&pool));
 
     // count below 1 is clamped to 1.
     let (status, body) = request(
