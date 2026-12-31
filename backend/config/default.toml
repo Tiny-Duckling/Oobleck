@@ -1,0 +1,14 @@
+# Default backend configuration (tracked; non-secret values only).
+#
+# Layering order (later sources override earlier ones), resolved relative to
+# the backend working directory:
+#   1. config/default.toml             (this file)
+#   2. config/<OOBLECK_ENV>.toml       (when OOBLECK_ENV is set; file must exist)
+#   3. config/local.toml               (gitignored local overrides)
+#   4. environment variables / .env
+#
+# Keep secrets (DATABASE_URL, JWT_SECRET) in .env or the process environment,
+# never in tracked config files.
+
+host = "127.0.0.1"
+port = 3000

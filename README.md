@@ -24,10 +24,14 @@ backend/            Axum API (Rust)
     lib.rs          library crate: modules exposed for tests/consumers
     main.rs         server entrypoint (thin binary wiring the library)
     auth.rs         JWT creation/verification + AuthUser extractor
-    config.rs       Config (env validation) + shared AppState
+    config.rs       layered config loading + validation
     error.rs       AppError -> HTTP responses
     routes/         auth, quizzes, history handlers
-  tests/            integration tests (config origin parsing, ...)
+  config/
+    default.toml    tracked non-secret defaults
+    <OOBLECK_ENV>.toml  optional per-environment overrides
+    local.toml      gitignored local overrides
+  tests/            integration tests (config layering, ...)
   src/bin/seed.rs   seed binary: loads 3 sample quizzes
   src/bin/seed_gre.rs  seed binary: loads 37 GRE vocabulary quizzes (~2,050 questions)
   data/gregmat_words.json  GregMat GRE word list (1,109 words: synonyms, definitions, examples)
@@ -74,19 +78,27 @@ cp .env.example .env   # gitignored; never commit this file
 # Edit backend/.env and set real values:
 #   DATABASE_URL=postgres://quizadmin:<your-password>@localhost:5432/quizdevdb02
 #   JWT_SECRET=<output of: openssl rand -base64 48>   (>= 32 chars, required)
-#   HOST=127.0.0.1  (required; Compose uses 0.0.0.0)
-#   PORT=3000   (required)
+#   HOST=127.0.0.1  (optional; defaults in config/default.toml; Compose uses 0.0.0.0)
+#   PORT=3000   (optional; defaults in config/default.toml)
 
 cargo run --bin seed      # run migrations + load 3 sample quizzes
 cargo run --bin seed_gre  # optional: load 37 GregMat GRE vocabulary quizzes
 cargo run                 # start API on http://localhost:3000
 ```
 
-Backend configuration is layered: an optional `config.toml` in the backend
-working directory (or the path in `CONFIG_FILE`, which must exist if set) is
-read first, then environment variables — including those from `backend/.env`
-— override it. Keep secrets in `.env`; put non-secret defaults in
-`config.toml` (see `backend/config.toml.example`).
+Backend configuration is layered; later sources override earlier ones, and
+paths are resolved relative to the backend working directory (`backend/` with
+the commands above):
+
+1. `config/default.toml` — tracked non-secret defaults (e.g. `host`, `port`).
+2. `config/<OOBLECK_ENV>.toml` — loaded when `OOBLECK_ENV` is set; the selected
+   file must exist, and the value may contain only letters, digits, `_`, or `-`.
+3. `config/local.toml` — optional gitignored local overrides.
+4. Environment variables — including those from `backend/.env` — override all
+   config files.
+
+Keep secrets (`DATABASE_URL`, `JWT_SECRET`) in `.env` or the process
+environment; put only non-secret settings in config files.
 
 The backend validates `JWT_SECRET` at startup: it must be at least 32
 characters, or the process refuses to start. The `CHANGE_ME` placeholder in
@@ -168,19 +180,21 @@ tracked files.
 | File | Purpose | Gitignored |
 | --- | --- | --- |
 | `backend/.env` | Local (non-Docker) backend: `DATABASE_URL`, `JWT_SECRET`, `RUST_LOG`, `HOST`, `PORT` | yes |
-| `backend/config.toml` (optional) | Non-secret backend defaults (e.g. `host`, `port`); environment variables override it | no — never put secrets here |
+| `backend/config/default.toml` | Tracked non-secret defaults (e.g. `host`, `port`); loaded first | no — never put secrets here |
+| `backend/config/<OOBLECK_ENV>.toml` (optional) | Per-environment overrides selected by `OOBLECK_ENV`; must exist when selected | no — never put secrets here |
+| `backend/config/local.toml` (optional) | Local overrides loaded after the environment file and before env vars | yes |
 | `.env` (repo root) | Docker Compose: `POSTGRES_*`, `JWT_SECRET` | yes |
 | `backend/.env.example` / `.env.example` | Templates to copy from | no |
-| `backend/config.toml.example` | Example TOML config | no |
 
 - Backend config is layered and validated in `backend/src/config.rs`
-  (`Config::load`): an optional TOML file (`CONFIG_FILE`, default `config.toml`)
-  is loaded first, then environment variables (loaded via `dotenvy` locally,
-  injected by Compose in Docker) override those values. `Config::from_layers`
-  exposes the same layering for tests. Bad/missing values fail fast at startup
-  instead of surfacing later.
-- Keep secrets (`DATABASE_URL`, `JWT_SECRET`) in the environment; when a
-  `config.toml` provides defaults it looks like:
+  (`Config::load`): `config/default.toml`, then `config/<OOBLECK_ENV>.toml` if
+  `OOBLECK_ENV` is set, then `config/local.toml`, then environment variables
+  (loaded via `dotenvy` locally, injected by Compose in Docker) override those
+  values. `Config::from_config_dir` and `Config::from_layers` expose the same
+  layering for tests. Bad/missing values fail fast at startup instead of
+  surfacing later.
+- Keep secrets (`DATABASE_URL`, `JWT_SECRET`) in `.env` or the process
+  environment. Tracked `default.toml` currently provides:
 
   ```toml
   host = "127.0.0.1"
@@ -191,8 +205,9 @@ tracked files.
 - The frontend has no secrets: `VITE_API_BASE` is a non-secret build-time
   override, the API base defaults to a relative `/api`, and `BACKEND_URL` is a
   non-secret runtime origin used by the frontend proxy.
-- Docker images never contain `.env` files (excluded via `.dockerignore`; the
-  backend gets its config at runtime from Compose `environment`).
+- Docker images never contain `.env` or local config files (`.env*` and
+  `config/local.toml` are excluded via `.dockerignore`, and the backend runtime
+  gets its config from Compose `environment`).
 
 ## Dev Notes
 

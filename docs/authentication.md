@@ -68,8 +68,8 @@ On any missing/invalid/expired token, the extractor rejects with `AppError::Unau
 
 `backend/src/config.rs`:
 
-- `Config::load()` layers an optional TOML file (`CONFIG_FILE`, default `config.toml`) beneath environment variables and requires `JWT_SECRET`. Values shorter than **32 characters** fail startup with `ConfigError::WeakJwtSecret`; the error suggests `openssl rand -base64 48`.
-- `JWT_SECRET`, `DATABASE_URL`, `HOST`, and `PORT` are loaded at startup; `HOST` must be an IP address and `PORT` must be a non-zero `u16`.
+- `Config::load()` layers `config/default.toml`, optional `config/<OOBLECK_ENV>.toml` (when `OOBLECK_ENV` is set; must exist), optional `config/local.toml`, and finally environment variables, and requires `JWT_SECRET`. Values shorter than **32 characters** fail startup with `ConfigError::WeakJwtSecret`; the error suggests `openssl rand -base64 48`.
+- `JWT_SECRET`, `DATABASE_URL`, `HOST`, and `PORT` are loaded at startup; `HOST` must be an IP address and `PORT` must be a non-zero `u16`. `HOST` and `PORT` have defaults in `config/default.toml`.
 - `AppState { db: PgPool, jwt_secret: String }` is shared with all routes and cloned per request by the extractor.
 - The backend sends no CORS headers; the frontend always reaches `/api` same-origin through the dev/production proxy.
 
