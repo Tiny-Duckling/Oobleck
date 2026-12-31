@@ -4,7 +4,7 @@ use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use axum::Router;
 use oobleck_backend::auth::create_token;
-use oobleck_backend::config::AppState;
+use oobleck_backend::app_state::AppState;
 use serde_json::Value;
 use sqlx::PgPool;
 use tower::ServiceExt;

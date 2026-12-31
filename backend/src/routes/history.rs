@@ -5,7 +5,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::auth::AuthUser;
-use crate::config::AppState;
+use crate::app_state::AppState;
 use crate::error::AppResult;
 
 #[derive(Serialize, sqlx::FromRow)]

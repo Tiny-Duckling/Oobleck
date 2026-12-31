@@ -46,12 +46,12 @@ pub struct AuthUser {
     pub username: String,
 }
 
-impl FromRequestParts<crate::config::AppState> for AuthUser {
+impl FromRequestParts<crate::app_state::AppState> for AuthUser {
     type Rejection = crate::error::AppError;
 
     async fn from_request_parts(
         parts: &mut Parts,
-        state: &crate::config::AppState,
+        state: &crate::app_state::AppState,
     ) -> Result<Self, Self::Rejection> {
         let secret = state.jwt_secret.clone();
 

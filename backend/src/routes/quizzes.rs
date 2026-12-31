@@ -5,7 +5,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::auth::AuthUser;
-use crate::config::AppState;
+use crate::app_state::AppState;
 use crate::error::{AppError, AppResult};
 
 #[derive(Serialize, sqlx::FromRow)]

@@ -6,7 +6,7 @@ pub mod quizzes;
 use axum::routing::{get, post};
 use axum::Router;
 
-use crate::config::AppState;
+use crate::app_state::AppState;
 
 /// Build the API router with all routes and shared state attached.
 pub fn build_router(state: AppState) -> Router {

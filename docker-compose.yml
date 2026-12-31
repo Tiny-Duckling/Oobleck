@@ -28,6 +28,7 @@ services:
       db:
         condition: service_healthy
     restart: unless-stopped
+    stop_grace_period: 15s
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:3000/api/health || exit 1"]
       interval: 5s
@@ -49,6 +50,9 @@ services:
       backend:
         condition: service_healthy
     restart: unless-stopped
+    # Frontend adapter drains for up to 30s by default (SHUTDOWN_TIMEOUT);
+    # allow a little margin before Compose sends SIGKILL.
+    stop_grace_period: 35s
 
 volumes:
   pgdata:

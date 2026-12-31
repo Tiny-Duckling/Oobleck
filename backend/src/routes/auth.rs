@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 
 use crate::auth::create_token;
-use crate::config::AppState;
+use crate::app_state::AppState;
 use crate::error::{AppError, AppResult};
 
 #[derive(Deserialize)]

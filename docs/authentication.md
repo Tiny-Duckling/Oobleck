@@ -69,9 +69,9 @@ On any missing/invalid/expired token, the extractor rejects with `AppError::Unau
 `backend/src/config.rs`:
 
 - `Config::load()` layers an optional TOML file (`CONFIG_FILE`, default `config.toml`) beneath environment variables and requires `JWT_SECRET`. Values shorter than **32 characters** fail startup with `ConfigError::WeakJwtSecret`; the error suggests `openssl rand -base64 48`.
-- `JWT_SECRET`, `DATABASE_URL`, `HOST`, `PORT`, and `CORS_ORIGINS` are loaded at startup; `HOST` must be an IP address and `PORT` must be a non-zero `u16`.
+- `JWT_SECRET`, `DATABASE_URL`, `HOST`, and `PORT` are loaded at startup; `HOST` must be an IP address and `PORT` must be a non-zero `u16`.
 - `AppState { db: PgPool, jwt_secret: String }` is shared with all routes and cloned per request by the extractor.
-- CORS (`backend/src/main.rs`) only allows configured origins and the `Authorization` + `Content-Type` headers, with a one-day preflight cache.
+- The backend sends no CORS headers; the frontend always reaches `/api` same-origin through the dev/production proxy.
 
 ### 3.2 Token format and signing
 

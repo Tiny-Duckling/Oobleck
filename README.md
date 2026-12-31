@@ -76,7 +76,6 @@ cp .env.example .env   # gitignored; never commit this file
 #   JWT_SECRET=<output of: openssl rand -base64 48>   (>= 32 chars, required)
 #   HOST=127.0.0.1  (required; Compose uses 0.0.0.0)
 #   PORT=3000   (required)
-#   CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173   (optional)
 
 cargo run --bin seed      # run migrations + load 3 sample quizzes
 cargo run --bin seed_gre  # optional: load 37 GregMat GRE vocabulary quizzes
@@ -168,8 +167,8 @@ tracked files.
 
 | File | Purpose | Gitignored |
 | --- | --- | --- |
-| `backend/.env` | Local (non-Docker) backend: `DATABASE_URL`, `JWT_SECRET`, `RUST_LOG`, `HOST`, `PORT`, `CORS_ORIGINS` | yes |
-| `backend/config.toml` (optional) | Non-secret backend defaults (e.g. `host`, `port`, `cors_origins`); environment variables override it | no — never put secrets here |
+| `backend/.env` | Local (non-Docker) backend: `DATABASE_URL`, `JWT_SECRET`, `RUST_LOG`, `HOST`, `PORT` | yes |
+| `backend/config.toml` (optional) | Non-secret backend defaults (e.g. `host`, `port`); environment variables override it | no — never put secrets here |
 | `.env` (repo root) | Docker Compose: `POSTGRES_*`, `JWT_SECRET` | yes |
 | `backend/.env.example` / `.env.example` | Templates to copy from | no |
 | `backend/config.toml.example` | Example TOML config | no |
@@ -186,7 +185,6 @@ tracked files.
   ```toml
   host = "127.0.0.1"
   port = 3000
-  cors_origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
   ```
 
 - `JWT_SECRET` must be ≥ 32 chars; generate with `openssl rand -base64 48`.
@@ -198,11 +196,9 @@ tracked files.
 
 ## Dev Notes
 
-- Backend CORS allows `localhost:5173` / `127.0.0.1:5173` (SvelteKit dev server);
-  in Docker the frontend is same-origin via the frontend proxy, so CORS is bypassed.
-  `CORS_ORIGINS` entries are validated at startup (must be `scheme://host[:port]`)
-  and normalized to the exact form browsers send — a typo fails startup instead
-  of silently never matching. Preflight responses are cached for 24h.
+- The backend sends no CORS headers: the frontend reaches the API through the
+  Vite dev proxy or the production SvelteKit proxy, so browser requests are
+  always same-origin. Non-browser clients are unaffected.
 - JWTs are stored in `localStorage` under the `quiz_auth` key and sent as
   `Authorization: Bearer <token>`.
 - Grading is fully server-side: the quiz-fetch endpoint never selects `is_correct`.

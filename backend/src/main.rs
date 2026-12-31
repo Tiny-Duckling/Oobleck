@@ -1,9 +1,12 @@
 use anyhow::Context;
-use axum::http::{header, Method};
-use oobleck_backend::config::{AppState, Config};
+use oobleck_backend::app_state::AppState;
+use oobleck_backend::config::Config;
+use oobleck_backend::routes;
 use sqlx::postgres::PgPoolOptions;
 use std::net::SocketAddr;
-use tower_http::cors::CorsLayer;
+use tokio::net::TcpListener;
+#[cfg(unix)]
+use tokio::signal::unix::{signal, SignalKind};
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
 
@@ -29,35 +32,51 @@ async fn run() -> anyhow::Result<()> {
         .await
         .context("connect to database")?;
 
-    // Run migrations on startup.
     sqlx::migrate!("./migrations")
         .run(&pool)
         .await
         .context("run database migrations")?;
 
-    let state = AppState {
-        db: pool.clone(),
-        jwt_secret: config.jwt_secret,
-    };
-
-    let cors = CorsLayer::new()
-        .allow_origin(config.cors_origins)
-        .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
-        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
-        // Cache preflight results in the browser for a day instead of
-        // re-running OPTIONS before every cross-origin request.
-        .max_age(std::time::Duration::from_secs(86_400));
-
-    let app = oobleck_backend::routes::build_router(state)
-        .layer(cors)
-        .layer(TraceLayer::new_for_http());
-
     let addr = SocketAddr::new(config.host, config.port);
-    let listener = tokio::net::TcpListener::bind(addr)
+    let app_state = AppState::new(pool, config);
+
+    let router = routes::build_router(app_state).layer(TraceLayer::new_for_http());
+
+    let listener = TcpListener::bind(addr)
         .await
         .with_context(|| format!("bind {addr}"))?;
+
     tracing::info!("listening on http://{addr}");
 
-    axum::serve(listener, app).await.context("serve HTTP")?;
+    axum::serve(listener, router)
+        .with_graceful_shutdown(shutdown_signal())
+        .await
+        .context("serve HTTP")?;
     Ok(())
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        tokio::signal::ctrl_c()
+            .await
+            .expect("install SIGINT handler");
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        signal(SignalKind::terminate())
+            .expect("install SIGTERM handler")
+            .recv()
+            .await;
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => tracing::info!("received SIGINT"),
+        _ = terminate => tracing::info!("received SIGTERM"),
+    }
+
+    tracing::info!("shutdown signal received");
 }
